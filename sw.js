@@ -1,8 +1,8 @@
-const CACHE_NAME = 'cek-kamar-v7.0';
+const CACHE_NAME = 'cek-kamar-v8.5';
 const CORE_ASSETS = [
   './',
   './index.html',
-  './app.js?v=8.0',
+  './app.js?v=8.5',
   './manifest.json',
   './192x192.png'
 ];
@@ -42,10 +42,12 @@ self.addEventListener('fetch', (event) => {
 self.addEventListener('push', (event) => {
   let payload = {
     title: 'Cek Kesiapan Kamar',
-    body: 'Ada tugas / pembaruan status kamar baru.',
+    body: 'Ada tugas atau pembaruan status kamar baru.',
+    spokenText: '',
     url: './',
     tag: 'cek-kamar-push-' + Date.now()
   };
+
   try {
     if (event.data) {
       const parsed = event.data.json();
@@ -55,18 +57,41 @@ self.addEventListener('push', (event) => {
     if (event.data) payload.body = event.data.text();
   }
 
+  // Susun kalimat natural Bahasa Indonesia agar dibacakan jelas oleh sistem Android / Audify / ByVoice
+  const roomPart = payload.unit_name ? `Kamar ${payload.unit_name}` : '';
+  const floorPart = payload.floor ? ` ${payload.floor}` : '';
+  const techPart = payload.teknisi_items ? `. Tugas teknisi: ${payload.teknisi_items}` : '';
+  const finalTitle = payload.title || (roomPart ? `Siapkan ${roomPart}${floorPart}` : 'Tugas Kesiapan Kamar');
+  const finalBody = payload.body || (roomPart
+    ? `Perhatian petugas, siapkan ${roomPart}${floorPart}${techPart}.`
+    : 'Segera cek aplikasi Cek Kesiapan Kamar.');
+  const textToSpeak = payload.spokenText || `${finalTitle}. ${finalBody}`;
+
   event.waitUntil(
-    self.registration.showNotification(payload.title, {
-      body: payload.body,
-      icon: './192x192.png',
-      badge: './192x192.png',
-      tag: payload.tag,
-      renotify: true,
-      requireInteraction: true,
-      silent: false,
-      vibrate: [300, 100, 300, 100, 500],
-      data: { url: payload.url || './' }
-    })
+    Promise.all([
+      self.registration.showNotification(finalTitle, {
+        body: finalBody,
+        icon: './192x192.png',
+        badge: './192x192.png',
+        tag: payload.tag,
+        renotify: true,
+        requireInteraction: true,
+        silent: false,
+        vibrate: [400, 150, 400, 150, 600],
+        data: { url: payload.url || './' }
+      }),
+      // Kirim perintah suara ke tab aplikasi jika masih terbuka di latar belakang
+      self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then((windowClients) => {
+        windowClients.forEach((client) => {
+          client.postMessage({
+            type: 'SPEAK_NOTIFICATION',
+            text: textToSpeak,
+            title: finalTitle,
+            body: finalBody
+          });
+        });
+      })
+    ])
   );
 });
 
@@ -83,7 +108,7 @@ self.addEventListener('message', (event) => {
         renotify: true,
         requireInteraction: true,
         silent: false,
-        vibrate: [300, 100, 300, 100, 500],
+        vibrate: [400, 150, 400, 150, 600],
         data: { url: data.url || './' }
       })
     );
