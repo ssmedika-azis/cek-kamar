@@ -1,12 +1,61 @@
-// ==================== PEMBARUAN V8.5: ALUR STATUS, NOTIFIKASI TEKNISI, & TTS SUARA ====================
-// Catatan: Tempelkan kode modul ini di bagian paling bawah file app.js Anda yang sudah ada
-// agar seluruh fungsi & fitur lama tetap utuh dan tidak ada satu pun yang terhapus.
-
+// ==================== PEMBARUAN V8.7: PERBAIKAN SUARA TTS, ALUR 3 TAHAP, & PUSH ====================
 const PUSH_EDGE_FUNCTION_NAME = 'send-push-notification';
 let audioUnlockedByUser = false;
+let cachedIndoVoice = null;
 
-// 1. Pembuka Kunci Audio Browser HP & Listener Suara dari Service Worker
-function unlockSpeechAudio(silentTest = false) {
+// Muat daftar voice Android secara asinkron agar suara Bahasa Indonesia (id-ID) selalu ditemukan
+function loadIndonesianVoice() {
+  if (!('speechSynthesis' in window)) return null;
+  const voices = window.speechSynthesis.getVoices() || [];
+  cachedIndoVoice =
+    voices.find(v => v.lang && v.lang.toLowerCase().includes('id-id')) ||
+    voices.find(v => v.lang && v.lang.toLowerCase().startsWith('id')) ||
+    voices.find(v => v.name && v.name.toLowerCase().includes('indonesia')) ||
+    null;
+  return cachedIndoVoice;
+}
+
+if ('speechSynthesis' in window) {
+  loadIndonesianVoice();
+  window.speechSynthesis.onvoiceschanged = loadIndonesianVoice;
+}
+
+// Override fungsi bicara utama agar tidak pernah macet / bisu di Chrome Android
+window.speakIndonesianAlert = function(text) {
+  if (!text || !('speechSynthesis' in window)) return;
+  try {
+    const synth = window.speechSynthesis;
+    if (synth.paused) synth.resume();
+    synth.cancel();
+
+    const voice = cachedIndoVoice || loadIndonesianVoice();
+    const utter = new SpeechSynthesisUtterance(String(text));
+    utter.lang = 'id-ID';
+    if (voice) utter.voice = voice;
+    utter.rate = 0.92;
+    utter.pitch = 1.0;
+    utter.volume = 1.0;
+
+    // Workaround bug Chrome Android: mencegah speechSynthesis berhenti di tengah kalimat
+    let keepAlive = setInterval(() => {
+      if (!synth.speaking) {
+        clearInterval(keepAlive);
+      } else if (synth.paused) {
+        synth.resume();
+      }
+    }, 3000);
+
+    utter.onend = () => clearInterval(keepAlive);
+    utter.onerror = () => clearInterval(keepAlive);
+
+    setTimeout(() => synth.speak(utter), 80);
+  } catch (e) {
+    console.warn('TTS error:', e);
+  }
+};
+
+// Pembuka kunci audio aman (TIDAK memanggil cancel() saat sentuhan biasa)
+function unlockSpeechAudio(withVoiceTest = false) {
   audioUnlockedByUser = true;
   localStorage.setItem('ck_audio_unlocked', 'true');
   try {
@@ -15,16 +64,17 @@ function unlockSpeechAudio(silentTest = false) {
       const ctx = new AudioCtx();
       if (ctx.state === 'suspended') ctx.resume().catch(() => {});
     }
-    if ('speechSynthesis' in window) {
-      window.speechSynthesis.cancel();
-      const u = new SpeechSynthesisUtterance(silentTest ? ' ' : 'Suara notifikasi aktif.');
-      u.lang = 'id-ID';
-      u.volume = silentTest ? 0.01 : 1.0;
-      window.speechSynthesis.speak(u);
+    if (withVoiceTest) {
+      window.speakIndonesianAlert('Suara notifikasi Bahasa Indonesia sudah aktif dan siap digunakan.');
     }
   } catch (e) {}
+
   const btn = document.getElementById('btn-unlock-voice-floating');
-  if (btn) btn.classList.add('hidden');
+  if (btn && withVoiceTest) {
+    btn.innerHTML = '<span>✅</span><span>Suara Aktif (Ketuk untuk Tes)</span>';
+    btn.classList.remove('animate-bounce', 'bg-indigo-600');
+    btn.classList.add('bg-emerald-600');
+  }
 }
 
 function ensureFloatingVoiceButton() {
@@ -32,35 +82,33 @@ function ensureFloatingVoiceButton() {
   const btn = document.createElement('button');
   btn.id = 'btn-unlock-voice-floating';
   btn.type = 'button';
-  btn.onclick = () => unlockSpeechAudio(false);
+  btn.onclick = () => unlockSpeechAudio(true);
   btn.className = 'fixed bottom-20 right-3 z-50 px-3.5 py-2.5 rounded-full bg-indigo-600 hover:bg-indigo-700 active:scale-95 text-white text-[11px] font-extrabold shadow-xl flex items-center gap-1.5 border-2 border-white animate-bounce';
-  btn.innerHTML = '<span>🔊</span><span>Aktifkan Suara Notifikasi</span>';
+  btn.innerHTML = '<span>🔊</span><span>Aktifkan & Tes Suara</span>';
   document.body.appendChild(btn);
 }
 
-// Buka kunci audio otomatis pada sentuhan pertama pengguna di layar HP
 ['click', 'touchstart'].forEach((evt) => {
   window.addEventListener(evt, () => {
-    if (!audioUnlockedByUser) unlockSpeechAudio(true);
+    if (!audioUnlockedByUser) unlockSpeechAudio(false);
   }, { once: true, passive: true });
 });
 
-// Listener pesan suara dari Service Worker (saat tab terbuka / di latar belakang)
 if ('serviceWorker' in navigator) {
   navigator.serviceWorker.addEventListener('message', (event) => {
     const data = event.data || {};
     if (data.type === 'SPEAK_NOTIFICATION' && data.text) {
       if (typeof playNotificationChime === 'function') playNotificationChime(true);
-      if (typeof speakIndonesianAlert === 'function') speakIndonesianAlert(data.text);
+      window.speakIndonesianAlert(data.text);
     }
   });
 }
 
 window.addEventListener('DOMContentLoaded', () => {
-  setTimeout(ensureFloatingVoiceButton, 800);
+  setTimeout(ensureFloatingVoiceButton, 500);
 });
 
-// 2. Helper Nomor Kamar & Lantai untuk Kalimat Suara Natural
+// Helper Nomor Kamar & Lantai
 function getUnitFloorAndRoomText(unitOrName, unitId = null) {
   const list = typeof unitsData !== 'undefined' ? unitsData : [];
   const norm = typeof normalizeText === 'function' ? normalizeText : (s) => String(s || '').trim().toLowerCase();
@@ -70,19 +118,13 @@ function getUnitFloorAndRoomText(unitOrName, unitId = null) {
   );
   const rawName = unitObj?.unit_name || String(unitOrName || '');
   const floorRaw = String(unitObj?.floor || '').trim();
-  const roomSpoken = typeof extractSpokenRoomLabel === 'function' ? extractSpokenRoomLabel(rawName) : rawName;
-  const floorSpoken = floorRaw
-    ? (floorRaw.toLowerCase().includes('lantai') ? floorRaw : `lantai ${floorRaw}`)
-    : '';
-  return {
-    unitObj,
-    rawName,
-    floorRaw,
-    spokenLocation: floorSpoken ? `${roomSpoken} ${floorSpoken}` : roomSpoken
-  };
+  const roomClean = rawName.replace(/^kamar\s*/i, '').trim();
+  const floorClean = floorRaw.replace(/^lantai\s*/i, '').trim();
+  const spokenLocation = floorClean ? `kamar ${roomClean} lantai ${floorClean}` : `kamar ${roomClean}`;
+
+  return { unitObj, rawName, roomClean, floorRaw, floorClean, spokenLocation };
 }
 
-// Perbarui pembentuk kalimat suara agar selalu menyertakan Nomor Kamar, Lantai, dan Tugas Teknisi
 getSpokenTextForReport = function(report) {
   if (!report) return '';
   const loc = getUnitFloorAndRoomText(report.unit_name, report.unit_id);
@@ -93,52 +135,52 @@ getSpokenTextForReport = function(report) {
     : { cleanNotes: notesStr, feedbackStatus: '', feedbackDetail: '' };
 
   const cleanExtra = meta.cleanNotes
-    .replace(typeof REPAIR_RECORD_TAG !== 'undefined' ? REPAIR_RECORD_TAG : '[REPAIR_RECORD]', '')
-    .replace(typeof CHECKOUT_RECORD_TAG !== 'undefined' ? CHECKOUT_RECORD_TAG : '[CHECKOUT_RECORD]', '')
-    .replace(typeof NURSE_REQ_TAG !== 'undefined' ? NURSE_REQ_TAG : '[NURSE_REQUEST]', '')
+    .replace(typeof REPAIR_RECORD_TAG !== 'undefined' ? REPAIR_RECORD_TAG : '[JENIS_LAPORAN: CEK_PERBAIKAN]', '')
+    .replace(typeof CHECKOUT_RECORD_TAG !== 'undefined' ? CHECKOUT_RECORD_TAG : '[JENIS_LAPORAN: PASIEN_PULANG]', '')
+    .replace(typeof NURSE_REQ_TAG !== 'undefined' ? NURSE_REQ_TAG : '[JENIS_LAPORAN: PERMINTAAN_PERAWAT]', '')
     .replace(/\[REQ_TYPE:\s*[a-z]+\]/gi, '')
     .replace(/\[TEKNISI_ITEMS:[^\]]*\]/gi, '')
+    .replace(/\[SIAPKAN_KAMAR_TECH\]/gi, '')
     .trim();
 
   const techItemsMatch = notesStr.match(/\[TEKNISI_ITEMS:\s*([^\]]+)\]/i);
   const techItemsText = techItemsMatch ? techItemsMatch[1].trim() : '';
 
   if (notesStr.includes('[REQ_TYPE: siapkan]') || shiftStr.startsWith('Siapkan Kamar')) {
-    let kalimat = `Perhatian petugas, siapkan kamar ${loc.spokenLocation} untuk pasien baru.`;
+    let kalimat = `Perhatian, siapkan ${loc.spokenLocation}.`;
     if (cleanExtra) kalimat += ` Catatan perawat: ${cleanExtra}.`;
-    if (techItemsText) kalimat += ` Tugas pengecekan teknisi: ${techItemsText}.`;
+    if (techItemsText) kalimat += ` Tugas teknisi: ${techItemsText}.`;
     return kalimat;
   }
   if (notesStr.includes('[REQ_TYPE: teknisi]') || shiftStr.startsWith('Panggil Teknisi')) {
-    return `Perhatian teknisi, ada panggilan pengecekan dan perbaikan di kamar ${loc.spokenLocation}. Bagian yang harus dicek: ${cleanExtra || meta.feedbackDetail || 'fasilitas kamar'}.`;
+    return `Perhatian teknisi, ada panggilan perbaikan di ${loc.spokenLocation}. Tugas teknisi: ${cleanExtra || meta.feedbackDetail || 'pengecekan fasilitas kamar'}.`;
   }
   if (notesStr.includes('[REQ_TYPE: bersihkan]') || shiftStr.startsWith('Minta Dibersihkan')) {
-    return `Perhatian petugas kebersihan, kamar ${loc.spokenLocation} minta dibersihkan. ${cleanExtra || meta.feedbackDetail || ''}`;
+    return `Perhatian petugas kebersihan, ${loc.spokenLocation} minta dibersihkan. ${cleanExtra || meta.feedbackDetail || ''}`;
   }
-  if (notesStr.includes('[REQ_TYPE: pulang]') || notesStr.includes('[CHECKOUT_RECORD]') || shiftStr.startsWith('Pasien Pulang')) {
-    return `Perhatian petugas kebersihan, pasien kamar ${loc.spokenLocation} sudah pulang. Segera bersihkan kamar agar kembali kosong dan siap dipesan.`;
+  if (notesStr.includes('[REQ_TYPE: pulang]') || notesStr.includes(CHECKOUT_RECORD_TAG) || shiftStr.startsWith('Pasien Pulang')) {
+    return `Perhatian petugas kebersihan, pasien ${loc.spokenLocation} sudah pulang. Segera bersihkan kamar agar kembali berstatus kosong.`;
   }
   if (typeof isRepairRecord === 'function' && isRepairRecord(report)) {
     const detail = cleanExtra || meta.feedbackDetail || 'pengecekan fasilitas';
     return report.final_status === 'siap'
-      ? `Perhatian, tugas teknisi di kamar ${loc.spokenLocation} sudah selesai dikerjakan.`
-      : `Perhatian teknisi, siapkan dan cek kamar ${loc.spokenLocation}. Bagian yang harus dicek teknisi: ${detail}.`;
+      ? `Perhatian, tugas teknisi di ${loc.spokenLocation} sudah selesai dikerjakan.`
+      : `Perhatian, siapkan ${loc.spokenLocation}. Tugas teknisi: ${detail}.`;
   }
-  if (typeof getCleaningRecordMode === 'function' && getCleaningRecordMode(report) === 'pulang' && String(report.last_checked_by || notesStr).includes('Kosong')) {
-    return `Kamar ${loc.spokenLocation} sudah selesai dibersihkan pasca pasien pulang dan kini berstatus kosong.`;
+  if (String(report.last_checked_by || notesStr).includes('Kosong')) {
+    return `${loc.spokenLocation} sudah selesai dibersihkan dan kini berstatus kosong.`;
   }
   if (typeof isInspectionOfficiallyApproved === 'function' && isInspectionOfficiallyApproved(report)) {
-    return `Kamar ${loc.spokenLocation} sudah dikonfirmasi dan berstatus siap pakai.`;
+    return `${loc.spokenLocation} sudah dikonfirmasi dan berstatus siap pakai.`;
   }
   if (typeof isRevisionRequested === 'function' && isRevisionRequested(report)) {
-    return `Perhatian petugas, kamar ${loc.spokenLocation} diminta perbaikan ulang oleh perawat.`;
+    return `Perhatian petugas, ${loc.spokenLocation} diminta perbaikan ulang oleh perawat.`;
   }
-  return `Perhatian perawat, kamar ${loc.spokenLocation} sudah selesai disiapkan petugas dan menunggu konfirmasi siap pakai.`;
+  return `Perhatian, ${loc.spokenLocation} sudah selesai disiapkan dan menunggu konfirmasi siap pakai.`;
 };
 
-// 3. Fungsi Pengirim Web Push ke Supabase Edge Function (Target Role: teknisi / petugas / perawat)
 async function dispatchWebPushToRoles(targetRoles, payloadData) {
-  if (!navigator.onLine || typeof db === 'undefined') return;
+  if (!navigator.onLine || typeof db === 'undefined' || !db.functions) return;
   try {
     await db.functions.invoke(PUSH_EDGE_FUNCTION_NAME, {
       body: {
@@ -154,51 +196,107 @@ async function dispatchWebPushToRoles(targetRoles, payloadData) {
       }
     });
   } catch (e) {
-    console.warn('Edge Function Web Push belum aktif/gagal dipanggil:', e);
+    console.warn('Gagal memanggil Edge Function Web Push:', e);
   }
 }
 
-// 4. Perbaikan Status Efektif Kamar (Pasien Pulang -> Kosong -> Siapkan Kamar -> Siap Pakai)
 getEffectiveUnitStatus = function(u) {
   if (u.status === 'maintenance') return 'maintenance';
 
   const latestRep = typeof getLatestInspectionForUnit === 'function' ? getLatestInspectionForUnit(u.id, u.unit_name) : null;
   const checkedByStr = String(u.last_checked_by || '');
   const hasApprovedStampOnUnit = checkedByStr.includes('Approved:') || checkedByStr.includes('Siap Pakai');
-  const unitUpdatedAt = u.last_checked_at ? new Date(u.last_checked_at).getTime() : 0;
-  const repCreatedAt = latestRep?.created_at ? new Date(latestRep.created_at).getTime() : 0;
 
   if (u.status === 'kosong' || checkedByStr.includes('Kosong (Selesai Dibersihkan')) {
     return 'kosong';
   }
 
-  const isExplicitlyClearedAfterReport = (
-    u.status === 'kotor' &&
-    (!checkedByStr || (typeof isNurseMarkedUnit === 'function' && isNurseMarkedUnit(checkedByStr))) &&
-    unitUpdatedAt > (repCreatedAt + 2000)
-  );
-  if (isExplicitlyClearedAfterReport) return 'kosong';
-
-  if (latestRep && typeof isInspectionOfficiallyApproved === 'function' && !isInspectionOfficiallyApproved(latestRep)) {
-    const meta = parseNotesMetadata(latestRep.notes);
-    if (
-      meta.feedbackStatus.includes('Perlu Perbaikan') ||
-      meta.feedbackStatus.includes('Wajib Diperbaiki') ||
-      meta.feedbackStatus.includes('Revisi')
-    ) return 'perlu_perbaikan';
-    if (meta.feedbackStatus.includes('Sedang Dibersihkan')) return 'dibersihkan';
-    return 'pending_approval';
+  if (u.status === 'proses_disiapkan' || checkedByStr.startsWith('Siapkan Kamar:')) {
+    if (latestRep && !isNurseRequestRecord(latestRep) && !isRepairRecord(latestRep)) {
+      if (typeof isInspectionOfficiallyApproved === 'function' && isInspectionOfficiallyApproved(latestRep)) {
+        return 'siap';
+      }
+      return 'pending_approval';
+    }
+    return 'proses_disiapkan';
   }
 
-  if (latestRep && typeof isInspectionOfficiallyApproved === 'function' && isInspectionOfficiallyApproved(latestRep)) return 'siap';
+  if (checkedByStr.startsWith('Pasien Pulang:') || checkedByStr.startsWith('Minta Dibersihkan:')) {
+    return 'dibersihkan';
+  }
+
+  if (latestRep && !isNurseRequestRecord(latestRep) && !isRepairRecord(latestRep)) {
+    if (typeof isInspectionOfficiallyApproved === 'function' && !isInspectionOfficiallyApproved(latestRep)) {
+      const meta = parseNotesMetadata(latestRep.notes);
+      if (
+        meta.feedbackStatus.includes('Perlu Perbaikan') ||
+        meta.feedbackStatus.includes('Wajib Diperbaiki') ||
+        meta.feedbackStatus.includes('Revisi')
+      ) return 'perlu_perbaikan';
+      return 'pending_approval';
+    }
+    if (typeof isInspectionOfficiallyApproved === 'function' && isInspectionOfficiallyApproved(latestRep)) {
+      return 'siap';
+    }
+  }
+
   if (u.status === 'siap' && hasApprovedStampOnUnit) return 'siap';
   if (checkedByStr.includes('Perlu Perbaikan')) return 'perlu_perbaikan';
-  if (checkedByStr && !(typeof isNurseMarkedUnit === 'function' && isNurseMarkedUnit(checkedByStr)) && !hasApprovedStampOnUnit) return 'pending_approval';
+  if (checkedByStr && !isNurseMarkedUnit(checkedByStr) && !hasApprovedStampOnUnit) return 'pending_approval';
 
   return 'kosong';
 };
 
-// 5. Tambahkan Input Item Pengecekan Khusus Teknisi di Modal "Siapkan Kamar" Perawat
+const _origRenderDashboardV85 = renderDashboard;
+renderDashboard = function() {
+  _origRenderDashboardV85();
+
+  const siapCount = unitsData.filter(u => getEffectiveUnitStatus(u) === 'siap').length;
+  const prosesOrKosongCount = unitsData.filter(u => ['kosong', 'proses_disiapkan', 'dibersihkan', 'pending_approval', 'perlu_perbaikan'].includes(getEffectiveUnitStatus(u))).length;
+  const maintCount = unitsData.filter(u => getEffectiveUnitStatus(u) === 'maintenance').length;
+
+  const elSiap = document.getElementById('stat-siap');
+  const elKotor = document.getElementById('stat-kotor');
+  const elMaint = document.getElementById('stat-maint');
+  if (elSiap) elSiap.textContent = siapCount;
+  if (elKotor) elKotor.textContent = prosesOrKosongCount;
+  if (elMaint) elMaint.textContent = maintCount;
+
+  const grid = document.getElementById('dashboard-unit-grid');
+  if (!grid) return;
+
+  unitsData.forEach((u, idx) => {
+    const card = grid.children[idx];
+    if (!card) return;
+    const eff = getEffectiveUnitStatus(u);
+    const badgeEl = card.querySelector('span.rounded-full, select');
+    if (!badgeEl) return;
+
+    if (eff === 'proses_disiapkan') {
+      card.classList.remove('border-slate-300', 'border-emerald-200', 'border-orange-300');
+      card.classList.add('border-sky-300');
+      if (badgeEl.tagName === 'SPAN') {
+        badgeEl.className = 'shrink-0 badge-pulse text-[9px] font-extrabold px-2.5 py-1 rounded-full bg-sky-100 text-sky-800';
+        badgeEl.textContent = 'PROSES DISIAPKAN';
+      }
+    } else if (eff === 'dibersihkan') {
+      card.classList.remove('border-slate-300', 'border-emerald-200', 'border-sky-300');
+      card.classList.add('border-amber-300');
+      if (badgeEl.tagName === 'SPAN') {
+        badgeEl.className = 'shrink-0 badge-pulse text-[9px] font-extrabold px-2.5 py-1 rounded-full bg-amber-100 text-amber-800';
+        badgeEl.textContent = 'MENUNGGU DIBERSIHKAN';
+      }
+    } else if (eff === 'kosong') {
+      card.classList.remove('border-emerald-200', 'border-sky-300', 'border-orange-300');
+      card.classList.add('border-slate-300');
+      if (badgeEl.tagName === 'SPAN') {
+        badgeEl.className = 'shrink-0 text-[9px] font-extrabold px-2.5 py-1 rounded-full bg-slate-200 text-slate-700';
+        badgeEl.textContent = 'KOSONG';
+      }
+    }
+  });
+};
+
 if (typeof openNurseActionModal === 'function') {
   const _origOpenNurseActionModal = openNurseActionModal;
   openNurseActionModal = function(unitId, unitName, actionKey) {
@@ -211,25 +309,27 @@ if (typeof openNurseActionModal === 'function') {
     if (!techChecklistBox) {
       techChecklistBox = document.createElement('div');
       techChecklistBox.id = 'nurse-siapkan-teknisi-box';
-      techChecklistBox.className = 'mt-3 rounded-2xl bg-purple-50/90 border border-purple-200 p-3 space-y-2';
+      techChecklistBox.className = 'mt-3 rounded-2xl bg-purple-50/95 border border-purple-200 p-3 space-y-2';
       modalBody.appendChild(techChecklistBox);
     }
 
     if (actionKey === 'siapkan') {
-      const categories = typeof getDamageCategoryList === 'function' ? getDamageCategoryList() : [
-        { name: 'AC & Sirkulasi Udara' },
-        { name: 'Kelistrikan & Lampu' },
-        { name: 'Air & Sanitasi Toilet' },
-        { name: 'TV & Elektronik' },
-        { name: 'Bed Pasien & Nurse Call' }
-      ];
+      const categories = typeof getDamageCategoryList === 'function' && getDamageCategoryList().length > 0
+        ? getDamageCategoryList()
+        : [
+            { name: 'AC & Sirkulasi Udara' },
+            { name: 'Kelistrikan & Lampu' },
+            { name: 'Air, Keran & Sanitasi Toilet' },
+            { name: 'TV & Remote' },
+            { name: 'Bed Pasien & Nurse Call' }
+          ];
       techChecklistBox.classList.remove('hidden');
       techChecklistBox.innerHTML = `
         <div class="flex items-center justify-between">
           <label class="text-[11px] font-extrabold text-purple-950 flex items-center gap-1.5">
-            <span>🔧</span> Form Pengecekan Khusus Teknisi (Opsional)
+            <span>🔧</span> Item Pengecekan Khusus Teknisi
           </label>
-          <span class="text-[9.5px] font-bold px-2 py-0.5 rounded-full bg-purple-200 text-purple-900">Terkirim ke Teknisi</span>
+          <span class="text-[9.5px] font-bold px-2 py-0.5 rounded-full bg-purple-200 text-purple-900">Push & Suara ke Teknisi</span>
         </div>
         <div class="grid grid-cols-1 sm:grid-cols-2 gap-1.5">
           ${categories.map(c => `
@@ -239,7 +339,7 @@ if (typeof openNurseActionModal === 'function') {
             </label>
           `).join('')}
         </div>
-        <input type="text" id="nurse-siapkan-tech-note" placeholder="Detail spesifik yang harus dicek teknisi (misal: Cek suhu AC & remote TV)..."
+        <input type="text" id="nurse-siapkan-tech-note" placeholder="Catatan khusus teknisi (misal: Cek suhu AC, lampu kamar mandi & nurse call)..."
           class="w-full px-3 py-2 rounded-xl bg-white border border-purple-200 text-[11px] text-slate-800 outline-none focus:border-purple-500" />
       `;
     } else {
@@ -248,7 +348,6 @@ if (typeof openNurseActionModal === 'function') {
   };
 }
 
-// Override submit modal perawat agar mengirim isi form bagian teknisi ke akun & push notification Teknisi
 submitNurseModalAction = async function() {
   const unitId = document.getElementById('nurse-modal-unit-id').value;
   const unitName = document.getElementById('nurse-modal-unit-name').value;
@@ -277,14 +376,13 @@ submitNurseModalAction = async function() {
   await sendNurseRoomAction(unitId, unitName, actionKey, descVal, techCat, true, combinedTechItems);
 };
 
-// Override sendNurseRoomAction agar menyertakan notifikasi lengkap ke Teknisi & Petugas
 sendNurseRoomAction = async function(unitId, unitName, actionKey, extraDesc = '', techCategory = '', skipConfirm = false, teknisiItemsStr = '') {
   if (typeof isManagerRole === 'function' && typeof isPerawatRole === 'function' && !isManagerRole() && !isPerawatRole()) return;
   const cfg = (typeof NURSE_REQUEST_TYPES !== 'undefined' && NURSE_REQUEST_TYPES[actionKey]) || { key: actionKey, label: actionKey, speak: (loc) => `Permintaan kamar ${loc}` };
   const loc = getUnitFloorAndRoomText(unitName, unitId);
 
   if (cfg.key === 'siapkan' && typeof isSiapkanLockedForUnit === 'function' && isSiapkanLockedForUnit(unitId)) {
-    return alert('Tombol "Siapkan Kamar" untuk kamar ini masih terkunci. Tunggu petugas menindaklanjuti, atau tekan "Pasien Pulang" terlebih dahulu.');
+    return alert('Tombol "Siapkan Kamar" untuk kamar ini masih terkunci. Tunggu persiapan selesai atau tekan "Pasien Pulang" terlebih dahulu.');
   }
 
   if (!skipConfirm) {
@@ -295,7 +393,6 @@ sendNurseRoomAction = async function(unitId, unitName, actionKey, extraDesc = ''
   const nurseName = currentUser?.full_name || 'Perawat';
   const jamReq = new Date().toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit' });
 
-  // A. Jika Panggil Teknisi langsung
   if (cfg.key === 'teknisi') {
     const detailDamage = extraDesc || 'Perlu pengecekan & perbaikan fasilitas kamar.';
     const composedRepairNotes = composeNotesWithMetadata(
@@ -339,46 +436,49 @@ sendNurseRoomAction = async function(unitId, unitName, actionKey, extraDesc = ''
       last_checked_at: new Date().toISOString()
     }).eq('id', unitId);
 
-    const spokenText = `Perhatian teknisi, segera cek kamar ${loc.spokenLocation}. Kategori: ${techCategory}. Bagian yang harus dicek: ${detailDamage}.`;
+    const spokenText = `Perhatian teknisi, segera cek ${loc.spokenLocation}. Tugas teknisi: ${techCategory}, ${detailDamage}.`;
     await dispatchWebPushToRoles(['teknisi', 'manajemen'], {
-      title: `Tugas Teknisi: ${unitName} (${loc.floorRaw || 'Kamar'})`,
-      body: `Cek ${techCategory}: ${detailDamage}`,
+      title: `Tugas Teknisi: ${unitName}${loc.floorClean ? ` (Lantai ${loc.floorClean})` : ''}`,
+      body: `Tugas teknisi: ${techCategory} - ${detailDamage}`,
       spokenText,
       unit_name: unitName,
-      floor: loc.floorRaw,
+      floor: loc.floorClean,
       teknisi_items: `${techCategory} - ${detailDamage}`
     });
 
     if (typeof playNotificationChime === 'function') playNotificationChime(true);
-    if (typeof speakIndonesianAlert === 'function') speakIndonesianAlert(spokenText);
+    window.speakIndonesianAlert(spokenText);
     if (typeof loadAllData === 'function') await loadAllData();
     alert(`Terkirim ke Akun Teknisi! Tugas perbaikan "${techCategory}" untuk ${unitName} sudah masuk ke notifikasi Teknisi.`);
     return;
   }
 
-  // B. Permintaan Siapkan Kamar / Minta Dibersihkan / Pasien Pulang
   const prefixMap = {
     siapkan: 'Siapkan Kamar',
     bersihkan: 'Minta Dibersihkan',
     pulang: 'Pasien Pulang'
   };
   const prefixTitle = prefixMap[cfg.key] || 'Pasien Pulang';
+  const targetDbUnitStatus = cfg.key === 'siapkan' ? 'proses_disiapkan' : 'kotor';
   const unitStamp = extraDesc
     ? `${prefixTitle}: ${nurseName} (${jamReq}) • Tambahan: ${extraDesc}`
     : `${prefixTitle}: ${nurseName} (${jamReq})`;
 
   const { error } = await db.from('master_units').update({
-    status: 'kotor',
+    status: targetDbUnitStatus,
     last_checked_by: unitStamp,
     last_checked_at: new Date().toISOString()
   }).eq('id', unitId);
 
   if (error) return alert('Gagal mengirim permintaan kamar: ' + error.message);
 
-  const techTagLine = teknisiItemsStr ? `\n[TEKNISI_ITEMS: ${teknisiItemsStr}]` : '';
+  const rincianTeknisi = teknisiItemsStr || extraDesc || 'Pengecekan kelistrikan, AC, lampu, sanitasi & kesiapan fasilitas kamar';
+  const techTagLine = cfg.key === 'siapkan' ? `\n[TEKNISI_ITEMS: ${rincianTeknisi}]` : '';
   const spokenMessage = cfg.key === 'siapkan'
-    ? `Perhatian petugas, siapkan kamar ${loc.spokenLocation}.${extraDesc ? ` Catatan perawat: ${extraDesc}.` : ''}${teknisiItemsStr ? ` Bagian yang harus dicek teknisi: ${teknisiItemsStr}.` : ''}`
-    : cfg.speak(loc.spokenLocation, extraDesc);
+    ? `Perhatian, siapkan ${loc.spokenLocation}.${extraDesc ? ` Catatan perawat: ${extraDesc}.` : ''} Tugas teknisi: ${rincianTeknisi}.`
+    : cfg.key === 'pulang'
+      ? `Perhatian petugas kebersihan, pasien ${loc.spokenLocation} sudah pulang. Segera bersihkan kamar agar kembali berstatus kosong.`
+      : `Perhatian petugas kebersihan, ${loc.spokenLocation} minta dibersihkan. ${extraDesc || ''}`;
 
   const reqPayload = {
     unit_id: unitId,
@@ -392,12 +492,12 @@ sendNurseRoomAction = async function(unitId, unitName, actionKey, extraDesc = ''
     checklist_data: [
       { item: cfg.label, checked: true },
       ...(extraDesc ? [{ item: `Tambahan: ${extraDesc}`, checked: true }] : []),
-      ...(teknisiItemsStr ? [{ item: `Cek Teknisi: ${teknisiItemsStr}`, checked: false }] : [])
+      ...(cfg.key === 'siapkan' ? [{ item: `Tugas Teknisi: ${rincianTeknisi}`, checked: false }] : [])
     ],
     notes: composeNotesWithMetadata(
       nurseName,
       `${cfg.label} (Dilaporkan oleh ${nurseName})`,
-      extraDesc || teknisiItemsStr || spokenMessage,
+      cfg.key === 'siapkan' ? rincianTeknisi : (extraDesc || spokenMessage),
       `${NURSE_REQ_TAG}\n[REQ_TYPE: ${cfg.key}]${techTagLine}\n${extraDesc || spokenMessage}`
     ),
     photo_room_url: null,
@@ -410,14 +510,12 @@ sendNurseRoomAction = async function(unitId, unitName, actionKey, extraDesc = ''
     localStorage.setItem('ck_last_seen_id', insertedRows[0].id);
   }
 
-  // Jika Siapkan Kamar: buat tiket pengecekan otomatis untuk akun Teknisi
   if (cfg.key === 'siapkan') {
-    const rincianTeknisi = teknisiItemsStr || extraDesc || 'Pengecekan kelistrikan, AC, lampu, sanitasi & kesiapan fasilitas kamar pasien baru';
     const rawTechNotes = composeNotesWithMetadata(
       'Tim Teknisi',
-      `Persiapan Kamar Baru oleh ${nurseName} (Menunggu Pengecekan Teknisi)`,
-      'Pengecekan Kesiapan Kamar',
-      `${REPAIR_RECORD_TAG}\n[SIAPKAN_KAMAR_TECH]\nBagian yang harus dicek teknisi: ${rincianTeknisi}`
+      `Siapkan Kamar oleh ${nurseName} (Menunggu Pengecekan Teknisi)`,
+      'Persiapan Kamar Baru',
+      `${REPAIR_RECORD_TAG}\n[SIAPKAN_KAMAR_TECH]\nTugas teknisi: ${rincianTeknisi}`
     );
     const techTicketNotes = typeof withRepairTaskStatus === 'function' ? withRepairTaskStatus(rawTechNotes, 'menunggu') : rawTechNotes;
 
@@ -431,7 +529,7 @@ sendNurseRoomAction = async function(unitId, unitName, actionKey, extraDesc = ''
       final_status: 'kotor',
       duration_seconds: 0,
       checklist_data: [
-        { item: `Cek Teknisi: ${rincianTeknisi}`, checked: false },
+        { item: `Tugas Teknisi: ${rincianTeknisi}`, checked: false },
         { item: 'Foto Kondisi Awal', checked: false },
         { item: 'Foto Sesudah Pengecekan', checked: false }
       ],
@@ -440,33 +538,30 @@ sendNurseRoomAction = async function(unitId, unitName, actionKey, extraDesc = ''
       photo_toilet_url: null
     }]);
 
-    await dispatchWebPushToRoles(['petugas', 'teknisi', 'manajemen'], {
-      title: `Siapkan ${unitName} (${loc.floorRaw || 'Kamar'})`,
-      body: `Bagian dicek teknisi: ${rincianTeknisi}`,
-      spokenText: `Perhatian petugas dan teknisi, siapkan kamar ${loc.spokenLocation}. Bagian yang harus dicek teknisi: ${rincianTeknisi}.`,
+    await dispatchWebPushToRoles(['teknisi', 'petugas', 'manajemen'], {
+      title: `Siapkan ${unitName}${loc.floorClean ? ` (Lantai ${loc.floorClean})` : ''}`,
+      body: `Perhatian, siapkan ${loc.spokenLocation}. Tugas teknisi: ${rincianTeknisi}.`,
+      spokenText: `Perhatian, siapkan ${loc.spokenLocation}. Tugas teknisi: ${rincianTeknisi}.`,
       unit_name: unitName,
-      floor: loc.floorRaw,
+      floor: loc.floorClean,
       teknisi_items: rincianTeknisi
     });
   } else {
     await dispatchWebPushToRoles(['petugas', 'manajemen'], {
-      title: `${cfg.label}: ${unitName} (${loc.floorRaw || 'Kamar'})`,
+      title: `${cfg.label}: ${unitName}${loc.floorClean ? ` (Lantai ${loc.floorClean})` : ''}`,
       body: spokenMessage,
       spokenText: spokenMessage,
       unit_name: unitName,
-      floor: loc.floorRaw
+      floor: loc.floorClean
     });
   }
 
   if (typeof playNotificationChime === 'function') playNotificationChime(true);
-  if (typeof speakIndonesianAlert === 'function') speakIndonesianAlert(spokenMessage);
+  window.speakIndonesianAlert(spokenMessage);
   if (typeof loadAllData === 'function') await loadAllData();
   alert(`Terkirim! Permintaan "${cfg.label}" untuk ${unitName} sudah dikirim beserta notifikasi suara & rincian tugas ke petugas terkait.`);
 };
 
-// 6. Perbaikan Submit Form Inspeksi Petugas:
-// - Pasien Pulang selesai dibersihkan -> status KOSONG (bukan langsung Siap Pakai)
-// - Siapkan Kamar -> Menunggu Approve Perawat -> dikonfirmasi -> SIAP PAKAI
 processInspectionSubmit = async function(alsoSendWa = false) {
   const unitId = document.getElementById('inspect-unit')?.value;
   const unit = unitsData.find(u => String(u.id) === String(unitId));
@@ -491,10 +586,15 @@ processInspectionSubmit = async function(alsoSendWa = false) {
   const fbDetail = document.getElementById('inspect-feedback-detail')?.value.trim() || '';
   const extraNotes = document.getElementById('inspect-notes')?.value.trim() || '';
 
-  const isPostCheckoutCleaning = (typeof isPetugasRole === 'function' && isPetugasRole()) && activeCleaningMode === 'pulang';
+  const unitStampBefore = String(unit.last_checked_by || '');
+  const isPostCheckoutCleaning = (typeof isPetugasRole === 'function' && isPetugasRole()) && (
+    activeCleaningMode === 'pulang' || unitStampBefore.startsWith('Pasien Pulang:')
+  );
+  const isPreparingRoomFlow = unit.status === 'proses_disiapkan' || unitStampBefore.startsWith('Siapkan Kamar:');
+
   let finalStatus = 'kotor';
   let dbUnitStatus = 'kotor';
-  let unitStamp = `${executorName} (Menunggu Approval Perawat)`;
+  let unitStamp = `${executorName} (Menunggu Konfirmasi Siap Pakai)`;
 
   if (typeof isReviewerRole === 'function' && isReviewerRole()) {
     if (fbStatus.includes('Approved')) {
@@ -510,17 +610,17 @@ processInspectionSubmit = async function(alsoSendWa = false) {
   } else if (isPostCheckoutCleaning) {
     finalStatus = 'siap';
     dbUnitStatus = 'kosong';
-    fbStatus = `Sesuai Standar (Approved - Kamar Kosong Bersih oleh ${executorName})`;
+    fbStatus = `Sesuai Standar (Kamar Kosong Bersih oleh ${executorName})`;
     unitStamp = `Kosong (Selesai Dibersihkan oleh ${executorName})`;
   } else if (!requireApprovalMode) {
     finalStatus = 'siap';
     dbUnitStatus = 'siap';
-    fbStatus = `Selesai Dibersihkan / Siap (Mandiri - ${executorName})`;
+    fbStatus = `Selesai Disiapkan / Siap Pakai (${executorName})`;
     unitStamp = `Siap Pakai (${executorName})`;
   } else {
     finalStatus = 'kotor';
-    dbUnitStatus = 'kotor';
-    fbStatus = `Menunggu Approval Perawat (Disiapkan oleh ${executorName})`;
+    dbUnitStatus = isPreparingRoomFlow ? 'proses_disiapkan' : 'kotor';
+    fbStatus = `Menunggu Approval Perawat (Selesai Disiapkan oleh ${executorName})`;
     unitStamp = `${executorName} (Menunggu Approval Perawat)`;
   }
 
@@ -528,10 +628,10 @@ processInspectionSubmit = async function(alsoSendWa = false) {
   let finalNotes = composedNotes;
   let modeMarkerItem = null;
   if (typeof isPetugasRole === 'function' && isPetugasRole()) {
-    const modeTag = activeCleaningMode === 'pulang' ? CLEANING_PULANG_TAG : CLEANING_ROUTINE_TAG;
-    finalNotes = `${modeTag}\n[Mode Pembersihan: ${activeCleaningMode}]\n${composedNotes}`;
+    const modeTag = isPostCheckoutCleaning ? CLEANING_PULANG_TAG : CLEANING_ROUTINE_TAG;
+    finalNotes = `${modeTag}\n[Mode Pembersihan: ${isPostCheckoutCleaning ? 'pulang' : 'rutin'}]\n${composedNotes}`;
     modeMarkerItem = {
-      item: activeCleaningMode === 'pulang' ? 'Pembersihan Setelah Pasien Pulang (Status Kosong)' : 'Pembersihan Persiapan Kamar',
+      item: isPostCheckoutCleaning ? 'Pembersihan Pasien Pulang -> Status Kosong' : 'Persiapan Kamar Selesai Disiapkan',
       checked: true,
       critical: false
     };
@@ -611,24 +711,25 @@ processInspectionSubmit = async function(alsoSendWa = false) {
     if (typeof restartNurseReminderIfNeeded === 'function') restartNurseReminderIfNeeded();
 
     if (isPostCheckoutCleaning) {
-      const msgKosong = `Kamar ${loc.spokenLocation} selesai dibersihkan pasca pasien pulang dan kini berstatus Kosong.`;
-      if (typeof speakIndonesianAlert === 'function') speakIndonesianAlert(msgKosong);
+      if (typeof closeNurseNotificationForUnit === 'function') closeNurseNotificationForUnit(unit.id);
+      const msgKosong = `${loc.spokenLocation} sudah selesai dibersihkan pasca pasien pulang dan kini berstatus Kosong.`;
+      window.speakIndonesianAlert(msgKosong);
       await dispatchWebPushToRoles(['perawat', 'manajemen'], {
         title: `Kamar Kosong: ${unit.unit_name}`,
         body: msgKosong,
         spokenText: msgKosong,
         unit_name: unit.unit_name,
-        floor: loc.floorRaw
+        floor: loc.floorClean
       });
-    } else if (dbUnitStatus === 'kotor') {
-      const msgReadyReview = `Perhatian perawat, kamar ${loc.spokenLocation} sudah selesai disiapkan oleh ${executorName}. Mohon konfirmasi agar berstatus siap pakai.`;
-      if (typeof speakIndonesianAlert === 'function') speakIndonesianAlert(msgReadyReview);
+    } else if (dbUnitStatus !== 'siap') {
+      const msgReadyReview = `Perhatian perawat, ${loc.spokenLocation} sudah selesai disiapkan oleh ${executorName}. Mohon konfirmasi agar berstatus siap pakai.`;
+      window.speakIndonesianAlert(msgReadyReview);
       await dispatchWebPushToRoles(['perawat', 'manajemen'], {
         title: `Konfirmasi Siap Pakai: ${unit.unit_name}`,
         body: msgReadyReview,
         spokenText: msgReadyReview,
         unit_name: unit.unit_name,
-        floor: loc.floorRaw
+        floor: loc.floorClean
       });
     }
 
@@ -641,5 +742,43 @@ processInspectionSubmit = async function(alsoSendWa = false) {
         ? `Laporan tersimpan! ${unit.unit_name} berstatus SIAP PAKAI.`
         : `Laporan tersimpan & terkirim ke Perawat untuk dikonfirmasi menjadi SIAP PAKAI!`);
     }
+  }
+};
+
+const _origMarkRepairCompletedById = markRepairCompletedById;
+markRepairCompletedById = async function(reportId, overrideBefore = null, overrideAfter = null, overrideNotes = null, checklistOverride = null) {
+  const rep = typeof getRepairReports === 'function'
+    ? getRepairReports().find(r => String(r.id) === String(reportId))
+    : null;
+  const isPrepTicket = rep && String(rep.notes || '').includes('[SIAPKAN_KAMAR_TECH]');
+
+  await _origMarkRepairCompletedById(reportId, overrideBefore, overrideAfter, overrideNotes, checklistOverride);
+
+  if (rep && isPrepTicket && rep.unit_id) {
+    const loc = getUnitFloorAndRoomText(rep.unit_name, rep.unit_id);
+    const finisherName = currentUser ? currentUser.full_name : 'Teknisi';
+    const nextStatus = requireApprovalMode ? 'proses_disiapkan' : 'siap';
+
+    await db.from('master_units').update({
+      status: nextStatus,
+      last_checked_by: requireApprovalMode
+        ? `Teknisi Selesai (${finisherName}) - Menunggu Konfirmasi Siap Pakai`
+        : `Siap Pakai (Selesai Teknisi ${finisherName})`,
+      last_checked_at: new Date().toISOString()
+    }).eq('id', rep.unit_id);
+
+    const msgTechDone = requireApprovalMode
+      ? `Perhatian perawat, pengecekan teknisi untuk ${loc.spokenLocation} sudah selesai. Kamar siap dikonfirmasi menjadi siap pakai.`
+      : `${loc.spokenLocation} sudah selesai dicek teknisi dan berstatus siap pakai.`;
+
+    await dispatchWebPushToRoles(['perawat', 'manajemen'], {
+      title: `Teknisi Selesai: ${rep.unit_name}`,
+      body: msgTechDone,
+      spokenText: msgTechDone,
+      unit_name: rep.unit_name,
+      floor: loc.floorClean
+    });
+
+    if (typeof loadAllData === 'function') await loadAllData();
   }
 };
