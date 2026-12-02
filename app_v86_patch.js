@@ -1,3 +1,4 @@
+(function() {
 // ==================== PEMBARUAN V8.8: PERBAIKAN SUARA TTS, ALUR 3 TAHAP, & PUSH ====================
 const PUSH_EDGE_FUNCTION_NAME = 'send-push-notification';
 let audioUnlockedByUser = false;
@@ -125,7 +126,7 @@ function getUnitFloorAndRoomText(unitOrName, unitId = null) {
   return { unitObj, rawName, roomClean, floorRaw, floorClean, spokenLocation };
 }
 
-getSpokenTextForReport = function(report) {
+window.getSpokenTextForReport = function(report) {
   if (!report) return '';
   const loc = getUnitFloorAndRoomText(report.unit_name, report.unit_id);
   const notesStr = String(report.notes || '');
@@ -200,7 +201,7 @@ async function dispatchWebPushToRoles(targetRoles, payloadData) {
   }
 }
 
-getEffectiveUnitStatus = function(u) {
+window.getEffectiveUnitStatus = function(u) {
   if (u.status === 'maintenance') return 'maintenance';
 
   const latestRep = typeof getLatestInspectionForUnit === 'function' ? getLatestInspectionForUnit(u.id, u.unit_name) : null;
@@ -348,7 +349,7 @@ if (typeof openNurseActionModal === 'function') {
   };
 }
 
-submitNurseModalAction = async function() {
+window.submitNurseModalAction = async function() {
   const unitId = document.getElementById('nurse-modal-unit-id').value;
   const unitName = document.getElementById('nurse-modal-unit-name').value;
   const actionKey = document.getElementById('nurse-modal-action-type').value;
@@ -376,7 +377,7 @@ submitNurseModalAction = async function() {
   await sendNurseRoomAction(unitId, unitName, actionKey, descVal, techCat, true, combinedTechItems);
 };
 
-sendNurseRoomAction = async function(unitId, unitName, actionKey, extraDesc = '', techCategory = '', skipConfirm = false, teknisiItemsStr = '') {
+window.sendNurseRoomAction = async function(unitId, unitName, actionKey, extraDesc = '', techCategory = '', skipConfirm = false, teknisiItemsStr = '') {
   if (typeof isManagerRole === 'function' && typeof isPerawatRole === 'function' && !isManagerRole() && !isPerawatRole()) return;
   const cfg = (typeof NURSE_REQUEST_TYPES !== 'undefined' && NURSE_REQUEST_TYPES[actionKey]) || { key: actionKey, label: actionKey, speak: (loc) => `Permintaan kamar ${loc}` };
   const loc = getUnitFloorAndRoomText(unitName, unitId);
@@ -562,7 +563,7 @@ sendNurseRoomAction = async function(unitId, unitName, actionKey, extraDesc = ''
   alert(`Terkirim! Permintaan "${cfg.label}" untuk ${unitName} sudah dikirim beserta notifikasi suara & rincian tugas ke petugas terkait.`);
 };
 
-processInspectionSubmit = async function(alsoSendWa = false) {
+window.processInspectionSubmit = async function(alsoSendWa = false) {
   const unitId = document.getElementById('inspect-unit')?.value;
   const unit = unitsData.find(u => String(u.id) === String(unitId));
   if (!unit) return alert('Pilih unit kamar terlebih dahulu.');
@@ -793,3 +794,5 @@ window.addEventListener('DOMContentLoaded', () => {
     window.history.replaceState({}, document.title, window.location.pathname);
   }
 });
+})();
+
