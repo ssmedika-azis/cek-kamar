@@ -1,4 +1,4 @@
-// ==================== PEMBARUAN V8.7: PERBAIKAN SUARA TTS, ALUR 3 TAHAP, & PUSH ====================
+// ==================== PEMBARUAN V8.8: PERBAIKAN SUARA TTS, ALUR 3 TAHAP, & PUSH ====================
 const PUSH_EDGE_FUNCTION_NAME = 'send-push-notification';
 let audioUnlockedByUser = false;
 let cachedIndoVoice = null;
