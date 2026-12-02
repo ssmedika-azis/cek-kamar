@@ -1,8 +1,8 @@
-const CACHE_NAME = 'cek-kamar-v8.5';
+const CACHE_NAME = 'cek-kamar-v8.6';
 const CORE_ASSETS = [
   './',
   './index.html',
-  './app.js?v=8.5',
+  './app.js?v=8.6',
   './manifest.json',
   './192x192.png'
 ];
@@ -48,6 +48,9 @@ self.addEventListener('push', (event) => {
     title: 'Cek Kesiapan Kamar',
     body: 'Ada tugas atau pembaruan status kamar baru.',
     spokenText: '',
+    unit_name: '',
+    floor: '',
+    teknisi_items: '',
     url: './',
     tag: 'cek-kamar-push-' + Date.now()
   };
@@ -61,15 +64,21 @@ self.addEventListener('push', (event) => {
     if (event.data) payload.body = event.data.text();
   }
 
-  // Susun kalimat natural Bahasa Indonesia agar dibacakan jelas oleh sistem Android / Audify / ByVoice
-  const roomPart = payload.unit_name ? `Kamar ${payload.unit_name}` : '';
-  const floorPart = payload.floor ? ` ${payload.floor}` : '';
+  // Format kalimat natural Bahasa Indonesia agar dibacakan jelas oleh Android TTS / Audify / ByVoice
+  const roomClean = String(payload.unit_name || '').replace(/^kamar\s*/i, '').trim();
+  const floorClean = String(payload.floor || '').replace(/^lantai\s*/i, '').trim();
+  const roomPart = roomClean ? `kamar ${roomClean}` : '';
+  const floorPart = floorClean ? ` lantai ${floorClean}` : '';
   const techPart = payload.teknisi_items ? `. Tugas teknisi: ${payload.teknisi_items}` : '';
+
   const finalTitle = payload.title || (roomPart ? `Siapkan ${roomPart}${floorPart}` : 'Tugas Kesiapan Kamar');
   const finalBody = payload.body || (roomPart
-    ? `Perhatian petugas, siapkan ${roomPart}${floorPart}${techPart}.`
+    ? `Perhatian, siapkan ${roomPart}${floorPart}${techPart}.`
     : 'Segera cek aplikasi Cek Kesiapan Kamar.');
-  const textToSpeak = payload.spokenText || `${finalTitle}. ${finalBody}`;
+
+  const textToSpeak = payload.spokenText || (roomPart
+    ? `Perhatian, siapkan ${roomPart}${floorPart}${techPart}.`
+    : `${finalTitle}. ${finalBody}`);
 
   event.waitUntil(
     Promise.all([
@@ -82,9 +91,12 @@ self.addEventListener('push', (event) => {
         requireInteraction: true,
         silent: false,
         vibrate: [400, 150, 400, 150, 600],
-        data: { url: payload.url || './' }
+        data: {
+          url: payload.url || './',
+          spokenText: textToSpeak
+        }
       }),
-      // Kirim perintah suara ke tab aplikasi jika masih terbuka di latar belakang
+      // Kirim perintah suara TTS ke tab aplikasi jika masih terbuka di latar belakang
       self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then((windowClients) => {
         windowClients.forEach((client) => {
           client.postMessage({
@@ -113,20 +125,28 @@ self.addEventListener('message', (event) => {
         requireInteraction: true,
         silent: false,
         vibrate: [400, 150, 400, 150, 600],
-        data: { url: data.url || './' }
+        data: {
+          url: data.url || './',
+          spokenText: data.spokenText || `${data.title || ''}. ${data.body || ''}`
+        }
       })
     );
   }
 });
 
-// Membuka atau memfokuskan tab aplikasi saat notifikasi diketuk
+// Membuka atau memfokuskan tab aplikasi saat notifikasi diketuk & membacakan tugasnya
 self.addEventListener('notificationclick', (event) => {
   event.notification.close();
   const targetUrl = (event.notification.data && event.notification.data.url) || './';
+  const spokenText = (event.notification.data && event.notification.data.spokenText) || '';
+
   event.waitUntil(
     clients.matchAll({ type: 'window', includeUncontrolled: true }).then((windowClients) => {
       for (const client of windowClients) {
         if ('focus' in client) {
+          if (spokenText) {
+            client.postMessage({ type: 'SPEAK_NOTIFICATION', text: spokenText });
+          }
           client.navigate(targetUrl).catch(() => {});
           return client.focus();
         }
