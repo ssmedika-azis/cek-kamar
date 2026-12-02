@@ -1,4 +1,4 @@
-// ==================== PEMBARUAN V8.7: PERBAIKAN SUARA TTS, ALUR 3 TAHAP, & PUSH ====================
+// ==================== PEMBARUAN V8.8: PERBAIKAN SUARA TTS, ALUR 3 TAHAP, & PUSH ====================
 const PUSH_EDGE_FUNCTION_NAME = 'send-push-notification';
 let audioUnlockedByUser = false;
 let cachedIndoVoice = null;
@@ -782,3 +782,14 @@ markRepairCompletedById = async function(reportId, overrideBefore = null, overri
     if (typeof loadAllData === 'function') await loadAllData();
   }
 };
+window.addEventListener('DOMContentLoaded', () => {
+  const params = new URLSearchParams(window.location.search);
+  const speakParam = params.get('speak');
+  if (speakParam) {
+    setTimeout(() => {
+      if (typeof playNotificationChime === 'function') playNotificationChime(true);
+      if (typeof window.speakIndonesianAlert === 'function') window.speakIndonesianAlert(speakParam);
+    }, 900);
+    window.history.replaceState({}, document.title, window.location.pathname);
+  }
+});
