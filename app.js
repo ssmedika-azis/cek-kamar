@@ -1,4 +1,4 @@
-const APP_VERSION = '8.6';
+const APP_VERSION = '8.8';
 const SUPABASE_URL = 'https://ymxpxrrjxnujygabrhsg.supabase.co';
 const SUPABASE_ANON_KEY = 'sb_publishable_AXcmTZqRh9W-Qs0yoEcUdQ_bxLpar50';
 const AUTH_EMAIL_DOMAIN = '@ssmedika.local';
