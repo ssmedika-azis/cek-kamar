@@ -7436,3 +7436,125 @@ processInspectionSubmit = async function(alsoSendWa = false) {
     setTimeout(enhanceDashboardForAllRoles, 1000);
   });
 })();
+// ============================================================================
+// PATCH V9.3 — PAKSA KUNCI TAMPILAN DAPUR & SECURITY SAAT LOGIN / PINDAH TAB
+// ============================================================================
+(function () {
+  function enforceDapurSecurityView() {
+    const role = (window.currentUser?.role || '').toLowerCase().trim();
+    if (role !== 'dapur' && role !== 'security') return;
+
+    // 1. Sembunyikan 4 menu bawah selain Dasbor
+    const navGrid = document.getElementById('bottom-nav-grid');
+    if (navGrid) {
+      navGrid.className = 'max-w-3xl mx-auto grid grid-cols-1 gap-1.5';
+      navGrid.querySelectorAll('button').forEach((btn) => {
+        const isDash = btn.id === 'nav-item-dashboard' || btn.dataset.tab === 'dashboard';
+        btn.style.display = isDash ? 'flex' : 'none';
+        if (isDash) btn.classList.add('nav-btn-active');
+      });
+    }
+
+    // 2. Tutup Form Cek Kamar / Analitik / Pengaturan, paksa buka tab-dashboard
+    document.querySelectorAll('.page-section').forEach((sec) => {
+      if (sec.id === 'tab-dashboard') {
+        sec.classList.remove('hidden');
+        sec.style.display = 'block';
+      } else {
+        sec.classList.add('hidden');
+        sec.style.display = 'none';
+      }
+    });
+
+    // 3. Sembunyikan statistik 3 kotak & tombol Scan QR
+    const statSiapEl = document.getElementById('stat-siap');
+    const statsRow = statSiapEl ? statSiapEl.closest('.grid') : null;
+    if (statsRow) statsRow.style.display = 'none';
+
+    const dashSection = document.getElementById('tab-dashboard');
+    if (dashSection) {
+      dashSection.querySelectorAll('button').forEach((btn) => {
+        if ((btn.textContent || '').includes('Scan QR')) btn.style.display = 'none';
+      });
+    }
+
+    // 4. Render papan Dapur atau Security
+    const board = document.getElementById('role-specific-board-container');
+    const grid = document.getElementById('dashboard-unit-grid');
+    const units = window.unitsData || [];
+    if (board && grid) {
+      board.classList.remove('hidden');
+      board.style.display = 'block';
+      grid.classList.add('hidden');
+      grid.style.display = 'none';
+
+      if (role === 'dapur') {
+        const occupied = units.filter((u) => u.is_occupied || u.pasien_masuk_jam || u.status === 'terisi');
+        board.innerHTML = `
+          <div class="glass-card rounded-2xl p-4 border border-amber-200 bg-amber-50/80 space-y-1">
+            <h2 class="text-sm font-extrabold text-amber-950">🍽️ Jadwal Makan & Kamar Terisi (Unit Dapur)</h2>
+            <p class="text-[11px] text-amber-800">Daftar kamar dengan jadwal pasien masuk dari Perawat.</p>
+          </div>
+          ${occupied.length === 0
+            ? '<div class="glass-card rounded-2xl p-8 text-center text-xs text-slate-500">Belum ada informasi pasien masuk dari Perawat.</div>'
+            : occupied.map((u) => `
+              <div class="glass-card rounded-2xl p-4 border border-slate-200 space-y-2.5">
+                <div class="flex items-center justify-between">
+                  <div>
+                    <span class="text-[10px] font-mono text-slate-400">${escapeHtml(u.unit_code)} • ${escapeHtml(u.floor || '')}</span>
+                    <h3 class="text-sm font-extrabold text-slate-900">${escapeHtml(u.unit_name)}</h3>
+                  </div>
+                  <span class="text-[10px] font-extrabold px-2.5 py-1 rounded-full bg-emerald-100 text-emerald-800">TERISI</span>
+                </div>
+                <div class="bg-slate-50 rounded-xl p-2.5 text-xs space-y-1">
+                  <p><strong>Jam Pasien Masuk:</strong> ${escapeHtml(u.pasien_masuk_jam || '-')}</p>
+                  <p><strong>Jadwal Penyajian Makan:</strong> ${escapeHtml(u.dapur_jadwal_saji || 'Belum dicatat')}</p>
+                </div>
+                <button type="button" onclick="catatJamSajiDapur('${escapeHtml(u.id)}', '${escapeHtml(u.unit_name)}')"
+                  class="w-full py-2.5 bg-amber-600 hover:bg-amber-700 text-white font-extrabold rounded-xl text-xs">
+                  🍽️ Catat / Ubah Jam Penyajian Makanan
+                </button>
+              </div>
+            `).join('')
+          }
+        `;
+      } else if (role === 'security') {
+        board.innerHTML = `
+          <div class="glass-card rounded-2xl p-4 border border-slate-300 bg-slate-100 space-y-1">
+            <h2 class="text-sm font-extrabold text-slate-900">🛡️ Pantauan Status Kamar — Pos Security</h2>
+            <p class="text-[11px] text-slate-600">Status ringkas keterisian seluruh kamar rawat inap.</p>
+          </div>
+          <div class="grid grid-cols-2 sm:grid-cols-3 gap-2.5">
+            ${units.map((u) => {
+              const terisi = Boolean(u.is_occupied || u.pasien_masuk_jam || u.status === 'terisi');
+              return `
+                <div class="glass-card rounded-2xl p-3.5 border ${terisi ? 'border-rose-200 bg-rose-50/60' : 'border-emerald-200 bg-emerald-50/60'}">
+                  <p class="text-[10px] font-mono text-slate-500">${escapeHtml(u.unit_code)} • ${escapeHtml(u.floor || '')}</p>
+                  <p class="text-xs font-extrabold text-slate-900 truncate mt-0.5">${escapeHtml(u.unit_name)}</p>
+                  <span class="inline-block mt-2 text-[10px] font-extrabold px-2.5 py-0.5 rounded-full ${terisi ? 'bg-rose-600 text-white' : 'bg-emerald-600 text-white'}">
+                    ${terisi ? 'TERISI' : 'KOSONG'}
+                  </span>
+                </div>
+              `;
+            }).join('')}
+          </div>
+        `;
+      }
+    }
+  }
+
+  // Bungkus fungsi switchTab agar Dapur/Security tidak bisa pindah ke tab lain
+  const origSwitchTab = window.switchTab;
+  window.switchTab = function (tabName) {
+    const role = (window.currentUser?.role || '').toLowerCase().trim();
+    if (role === 'dapur' || role === 'security') {
+      if (origSwitchTab) origSwitchTab('dashboard');
+      enforceDapurSecurityView();
+      return;
+    }
+    if (origSwitchTab) origSwitchTab(tabName);
+  };
+
+  // Jalankan berkala selama 3 detik pertama setelah login/load data selesai
+  setInterval(enforceDapurSecurityView, 700);
+})();
