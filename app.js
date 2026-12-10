@@ -7610,7 +7610,8 @@ processInspectionSubmit = async function(alsoSendWa = false) {
         const onclickAttr = pulangBtn.getAttribute('onclick') || '';
         const match = onclickAttr.match(/sendNurseRoomAction\('([^']+)',\s*'([^']+)'/);
         if (!match) return;
-        const unitId = match[1];// ============================================================================
+        const unitId = match[1];
+// ============================================================================
 // PATCH V9.3 FINAL — ROLE DAPUR, SECURITY, TOMBOL DAPUR PERAWAT, & KUNCI NAV
 // ============================================================================
 (function () {
@@ -7811,6 +7812,4 @@ processInspectionSubmit = async function(alsoSendWa = false) {
   };
 
   setInterval(enforceRoleViews, 600);
-})();
-
 })();
