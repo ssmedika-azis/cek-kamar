@@ -7201,6 +7201,183 @@ processInspectionSubmit = async function(alsoSendWa = false) {
               return `
                 <div class="glass-card rounded-2xl p-3.5 border ${terisi ? 'border-rose-200 bg-rose-50/60' : 'border-emerald-200 bg-emerald-50/60'}">
                   <p class="text-[10px] font-mono text-slate-500">${escapeHtml(u.unit_code)} • ${escapeHtml(u.floor || '')}</p>
+// ============================================================================
+// PATCH V9.2 — TAMPILAN KHUSUS ROLE DAPUR & SECURITY + TOMBOL DAPUR PERAWAT
+// ============================================================================
+(function () {
+  'use strict';
+
+  window.isDapurRole = function () {
+    return currentUser && (currentUser.role || '').toLowerCase() === 'dapur';
+  };
+  window.isSecurityRole = function () {
+    return currentUser && (currentUser.role || '').toLowerCase() === 'security';
+  };
+
+  // Perbaiki isPetugasRole agar Dapur & Security tidak dianggap Petugas Kebersihan
+  window.isPetugasRole = function () {
+    return currentUser &&
+      !isManagerRole() &&
+      !isPerawatRole() &&
+      !isTeknisiRole() &&
+      !isDapurRole() &&
+      !isSecurityRole();
+  };
+
+  // Tambahkan Dapur & Security ke daftar role di Pengaturan
+  if (Array.isArray(ACCOUNT_ROLE_OPTIONS)) {
+    if (!ACCOUNT_ROLE_OPTIONS.some(o => o.value === 'dapur')) {
+      ACCOUNT_ROLE_OPTIONS.splice(3, 0, { value: 'dapur', label: 'Role: Petugas Dapur (Jadwal Makan Pasien)' });
+    }
+    if (!ACCOUNT_ROLE_OPTIONS.some(o => o.value === 'security')) {
+      ACCOUNT_ROLE_OPTIONS.splice(4, 0, { value: 'security', label: 'Role: Security (Pantau Kamar Terisi)' });
+    }
+  }
+
+  const origRoleLabel = window.roleLabel;
+  window.roleLabel = function (role) {
+    const r = (role || '').toLowerCase();
+    if (r === 'dapur') return 'Petugas Dapur';
+    if (r === 'security') return 'Security';
+    return origRoleLabel ? origRoleLabel(role) : role;
+  };
+
+  // Kunci menu navigasi & paksa buka Dasbor khusus untuk Dapur & Security
+  function lockDapurSecurityNavigation() {
+    if (!isDapurRole() && !isSecurityRole()) return;
+
+    const navGrid = document.getElementById('bottom-nav-grid');
+    if (navGrid) {
+      navGrid.className = 'max-w-3xl mx-auto grid grid-cols-1 gap-1.5';
+      navGrid.querySelectorAll('button').forEach(btn => {
+        const isDash = btn.id === 'nav-item-dashboard' || btn.dataset.tab === 'dashboard';
+        btn.classList.toggle('hidden', !isDash);
+        if (isDash) btn.classList.add('nav-btn-active');
+      });
+    }
+
+    // Pastikan tab-dashboard yang tampil, sembunyikan tab lain (Cek Kamar, Perbaikan, Analitik, Pengaturan)
+    document.querySelectorAll('.page-section').forEach(sec => {
+      sec.classList.toggle('hidden', sec.id !== 'tab-dashboard');
+    });
+
+    // Sembunyikan kotak statistik 3 kolom & tombol Scan QR di Dasbor Dapur/Security
+    const statSiapEl = document.getElementById('stat-siap');
+    const statsRow = statSiapEl ? statSiapEl.closest('.grid') : null;
+    if (statsRow) statsRow.classList.add('hidden');
+
+    const dashSection = document.getElementById('tab-dashboard');
+    if (dashSection) {
+      dashSection.querySelectorAll('button').forEach(btn => {
+        if ((btn.textContent || '').includes('Scan QR')) btn.classList.add('hidden');
+      });
+    }
+  }
+
+  // Perawat menginput jam pasien masuk untuk Dapur
+  window.openDapurInfoModal = async function (unitId, unitName) {
+    const jam = prompt(`Info Bagian Dapur — ${unitName}\nMasukkan jam rencana pasien masuk kamar (contoh: 14:30 WIB):`);
+    if (!jam || !jam.trim()) return;
+    const jamBersih = escapeHtml(jam.trim());
+
+    const { error } = await db.rpc('update_room_dapur_info', {
+      p_unit_id: unitId,
+      p_pasien_masuk_jam: jamBersih,
+      p_dapur_jadwal_saji: null,
+      p_is_occupied: true
+    });
+    if (error) return alert('Gagal mengirim info ke Dapur: ' + error.message);
+
+    const loc = getUnitFloorAndRoomText(unitName, unitId);
+    const msg = `Info bagian dapur, pasien masuk ${loc.spokenLocation} pukul ${jamBersih}.`;
+    if (typeof speakIndonesianAlert === 'function') speakIndonesianAlert(msg);
+
+    await dispatchWebPushToRoles(['dapur', 'manajemen'], {
+      title: `Pasien Masuk: ${unitName}`,
+      body: msg,
+      spokenText: msg,
+      unit_name: unitName,
+      floor: loc.floorRaw
+    });
+
+    alert(`Berhasil! Info jam masuk pasien (${jamBersih}) untuk ${unitName} sudah dikirim ke Dapur.`);
+    if (typeof loadAllData === 'function') await loadAllData();
+  };
+
+  // Petugas Dapur mencatat jam penyajian makanan
+  window.catatJamSajiDapur = async function (unitId, unitName) {
+    const jadwal = prompt(`Catat Jadwal Penyajian Makanan — ${unitName}\n(Contoh: 18:00 WIB - Diet Lunak / Makan Malam):`);
+    if (!jadwal || !jadwal.trim()) return;
+
+    const { error } = await db.rpc('update_room_dapur_info', {
+      p_unit_id: unitId,
+      p_pasien_masuk_jam: null,
+      p_dapur_jadwal_saji: jadwal.trim(),
+      p_is_occupied: true
+    });
+    if (error) return alert('Gagal menyimpan jadwal makan: ' + error.message);
+
+    alert(`Jadwal penyajian makanan untuk ${unitName} tersimpan.`);
+    if (typeof loadAllData === 'function') await loadAllData();
+  };
+
+  // Render papan khusus Dapur & Security + sisipkan tombol Info Dapur di kartu Perawat
+  function enhanceDashboardForAllRoles() {
+    lockDapurSecurityNavigation();
+
+    const board = document.getElementById('role-specific-board-container');
+    const grid = document.getElementById('dashboard-unit-grid');
+
+    if (board && grid) {
+      if (isDapurRole()) {
+        board.classList.remove('hidden');
+        grid.classList.add('hidden');
+        const occupied = (unitsData || []).filter(u => u.is_occupied || u.pasien_masuk_jam || getEffectiveUnitStatus(u) === 'terisi');
+        board.innerHTML = `
+          <div class="glass-card rounded-2xl p-4 border border-amber-200 bg-amber-50/80 space-y-1">
+            <h2 class="text-sm font-extrabold text-amber-950">🍽️ Jadwal Makan & Kamar Terisi (Unit Dapur)</h2>
+            <p class="text-[11px] text-amber-800">Daftar kamar dengan jadwal pasien masuk dari Perawat.</p>
+          </div>
+          ${occupied.length === 0
+            ? '<div class="glass-card rounded-2xl p-8 text-center text-xs text-slate-500">Belum ada informasi pasien masuk dari Perawat.</div>'
+            : occupied.map(u => `
+              <div class="glass-card rounded-2xl p-4 border border-slate-200 space-y-2.5">
+                <div class="flex items-center justify-between">
+                  <div>
+                    <span class="text-[10px] font-mono text-slate-400">${escapeHtml(u.unit_code)} • ${escapeHtml(u.floor || '')}</span>
+                    <h3 class="text-sm font-extrabold text-slate-900">${escapeHtml(u.unit_name)}</h3>
+                  </div>
+                  <span class="text-[10px] font-extrabold px-2.5 py-1 rounded-full bg-emerald-100 text-emerald-800">TERISI</span>
+                </div>
+                <div class="bg-slate-50 rounded-xl p-2.5 text-xs space-y-1">
+                  <p><strong>Jam Pasien Masuk:</strong> ${escapeHtml(u.pasien_masuk_jam || '-')}</p>
+                  <p><strong>Jadwal Penyajian Makan:</strong> ${escapeHtml(u.dapur_jadwal_saji || 'Belum dicatat')}</p>
+                </div>
+                <button type="button" onclick="catatJamSajiDapur('${escapeHtml(u.id)}', '${escapeHtml(u.unit_name)}')"
+                  class="w-full py-2.5 bg-amber-600 hover:bg-amber-700 text-white font-extrabold rounded-xl text-xs">
+                  🍽️ Catat / Ubah Jam Penyajian Makanan
+                </button>
+              </div>
+            `).join('')
+          }
+        `;
+        return;
+      }
+
+      if (isSecurityRole()) {
+        board.classList.remove('hidden');
+        grid.classList.add('hidden');
+        board.innerHTML = `
+          <div class="glass-card rounded-2xl p-4 border border-slate-300 bg-slate-100 space-y-1">
+            <h2 class="text-sm font-extrabold text-slate-900">🛡️ Pantauan Status Kamar — Pos Security</h2>
+            <p class="text-[11px] text-slate-600">Status ringkas keterisian seluruh kamar rawat inap.</p>
+          </div>
+          <div class="grid grid-cols-2 sm:grid-cols-3 gap-2.5">
+            ${(unitsData || []).map(u => {
+              const terisi = Boolean(u.is_occupied || u.pasien_masuk_jam);
+              return `
+                <div class="glass-card rounded-2xl p-3.5 border ${terisi ? 'border-rose-200 bg-rose-50/60' : 'border-emerald-200 bg-emerald-50/60'}">
+                  <p class="text-[10px] font-mono text-slate-500">${escapeHtml(u.unit_code)} • ${escapeHtml(u.floor || '')}</p>
                   <p class="text-xs font-extrabold text-slate-900 truncate mt-0.5">${escapeHtml(u.unit_name)}</p>
                   <span class="inline-block mt-2 text-[10px] font-extrabold px-2.5 py-0.5 rounded-full ${terisi ? 'bg-rose-600 text-white' : 'bg-emerald-600 text-white'}">
                     ${terisi ? 'TERISI' : 'KOSONG'}
@@ -7243,13 +7420,19 @@ processInspectionSubmit = async function(alsoSendWa = false) {
     }
   }
 
-  // Pantau perubahan DOM pada dashboard-unit-grid agar tombol Dapur selalu terpasang
+  // Pantau perubahan DOM & interval singkat agar tampilan Dapur & Security langsung terkunci begitu login
   document.addEventListener('DOMContentLoaded', () => {
     const grid = document.getElementById('dashboard-unit-grid');
     if (grid) {
       const obs = new MutationObserver(() => enhanceDashboardForAllRoles());
       obs.observe(grid, { childList: true });
     }
-    setTimeout(enhanceDashboardForAllRoles, 600);
+    const nav = document.getElementById('bottom-nav-grid');
+    if (nav) {
+      const navObs = new MutationObserver(() => lockDapurSecurityNavigation());
+      navObs.observe(nav, { attributes: true, childList: true, subtree: true });
+    }
+    setTimeout(enhanceDashboardForAllRoles, 300);
+    setTimeout(enhanceDashboardForAllRoles, 1000);
   });
 })();
