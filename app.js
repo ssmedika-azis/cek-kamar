@@ -1457,27 +1457,29 @@ async function cancelAdmissionRequest(unitId, unitName) {
   }).eq('id', siapkanRec.id);
   if (updErr) return alert('Gagal membatalkan permintaan: ' + updErr.message);
 
-  await db.from('master_units').update({
+  const { error: resetUnitErr } = await db.from('master_units').update({
     status: 'kosong',
     last_checked_by: '',
     last_checked_at: new Date().toISOString(),
     is_occupied: false,
     pasien_masuk_jam: null,
     dapur_jadwal_saji: null
-  }).eq('id', unitId).catch(async () => {
+  }).eq('id', unitId);
+
+  if (resetUnitErr) {
     await db.from('master_units').update({
       status: 'kosong',
       last_checked_by: '',
       last_checked_at: new Date().toISOString()
     }).eq('id', unitId);
-  });
+  }
 
   closeNurseNotificationForUnit(unitId);
   playNotificationChime(false);
   speakIndonesianAlert(`Permintaan pasien masuk kamar ${loc.spokenLocation} dibatalkan.`);
   if (navigator.vibrate) navigator.vibrate([180, 80, 180]);
 
-  await loadAllData();
+  await loadAllData(true);
   restartNurseReminderIfNeeded();
   alert(`Permintaan Pasien Masuk untuk ${unitName} dibatalkan.\nPengingat & notifikasi dihentikan, tombol "Siapkan Kamar" dibuka kembali.`);
 }
@@ -2648,9 +2650,21 @@ function renderRepairHistoryList() {
     }
   }
 
-  const staffOptions = ['<option value="Tim Teknisi">Tim Teknisi</option>']
-    .concat(usersData.filter(u => ['teknisi', 'petugas'].includes((u.role || '').toLowerCase())).map(u => `<option value="${escapeHtml(u.full_name)}">${escapeHtml(u.full_name)} (${escapeHtml(roleLabel(u.role))})</option>`))
-    .join('');
+  const buildStaffOptionsForAssignee = (currentAssignee) => {
+    const cleanAssignee = String(currentAssignee || '').trim();
+    const isTim = !cleanAssignee || cleanAssignee === 'Tim Teknisi' || cleanAssignee === 'Belum Ditugaskan';
+    const baseOpt = `<option value="Tim Teknisi"${isTim ? ' selected' : ''}>Tim Teknisi</option>`;
+    const candidates = usersData.filter(u => ['teknisi', 'petugas'].includes((u.role || '').toLowerCase()));
+    const hasMatch = candidates.some(u => u.full_name === cleanAssignee);
+    const extraOpt = (!isTim && !hasMatch)
+      ? `<option value="${escapeHtml(cleanAssignee)}" selected>${escapeHtml(cleanAssignee)}</option>`
+      : '';
+    const userOpts = candidates.map(u => {
+      const selAttr = (!isTim && u.full_name === cleanAssignee) ? ' selected' : '';
+      return `<option value="${escapeHtml(u.full_name)}"${selAttr}>${escapeHtml(u.full_name)} (${escapeHtml(roleLabel(u.role))})</option>`;
+    }).join('');
+    return baseOpt + extraOpt + userOpts;
+  };
 
   const cardShell = (r, inner) => {
     const status = getRepairTaskStatus(r);
@@ -2767,7 +2781,7 @@ function renderRepairHistoryList() {
         <div class="bg-indigo-50/80 border border-indigo-200 rounded-xl p-2.5 space-y-1.5">
           <label class="block text-[10px] font-extrabold text-indigo-950">Pilih Teknisi yang Memperbaiki:</label>
           <select onchange="quickAssignRepairWorker('${escapeHtml(r.id)}', this.value)" class="w-full px-2.5 py-2 rounded-lg bg-white border border-indigo-200 text-xs font-bold text-slate-800 outline-none">
-            ${staffOptions.replace('selected', '')}
+            ${buildStaffOptionsForAssignee(parseNotesMetadata(r.notes).executor)}
           </select>
         </div>` : '';
 
@@ -3044,6 +3058,14 @@ function getLocalYmd(dateStr) {
 
 function getLocalYmdFromDate(d) {
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+}
+
+function toLocalDateTimeInputValue(isoString) {
+  if (!isoString) return '';
+  const d = new Date(isoString);
+  if (Number.isNaN(d.getTime())) return '';
+  const pad = (n) => String(n).padStart(2, '0');
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
 }
 
 function getFilteredExportData() {
@@ -4221,7 +4243,7 @@ function startRealtimeReportListener() {
       else if (data[0].id !== lastKnownReportId) handleIncomingNewReport(data[0]);
     }
     if (isDapurOrSecurityRole()) {
-      await loadAllData();
+      await loadAllData(true);
     }
   }, 6000);
 }
@@ -4411,6 +4433,7 @@ window.addEventListener('DOMContentLoaded', async () => {
       if (profile && profile.is_active !== false) {
         currentUser = profile;
         localStorage.setItem('ck_user', JSON.stringify(profile));
+        localStorage.setItem('ck_session_ts', String(Date.now()));
         document.documentElement.classList.add('has-session');
         await enterApp();
         return;
@@ -4767,42 +4790,73 @@ function switchTab(tab, skipHistory = false) {
   }
 }
 
-async function loadAllData() {
-  if (!navigator.onLine) {
-    unitsData = JSON.parse(localStorage.getItem('ck_units') || '[]');
-    itemsData = JSON.parse(localStorage.getItem('ck_items') || '[]');
-    inspectionsData = JSON.parse(localStorage.getItem('ck_inspections') || '[]');
-    usersData = JSON.parse(localStorage.getItem('ck_users') || '[]');
+let isLoadingAllData = false;
+let pendingLoadAllData = false;
+let pendingLightOnlyFlag = false;
+
+async function loadAllData(lightOnly = false) {
+  if (isLoadingAllData) {
+    pendingLoadAllData = true;
+    pendingLightOnlyFlag = pendingLightOnlyFlag && lightOnly;
+    return;
+  }
+  isLoadingAllData = true;
+  try {
+    if (!navigator.onLine) {
+      unitsData = JSON.parse(localStorage.getItem('ck_units') || '[]');
+      itemsData = JSON.parse(localStorage.getItem('ck_items') || '[]');
+      inspectionsData = JSON.parse(localStorage.getItem('ck_inspections') || '[]');
+      usersData = JSON.parse(localStorage.getItem('ck_users') || '[]');
+      syncApprovalConfigFromItems();
+      rebuildShiftsFromItems();
+      renderAll();
+      return;
+    }
+
+    if (lightOnly) {
+      const uRes = await db.from('master_units').select('*').order('unit_code');
+      if (uRes.data) {
+        unitsData = uRes.data;
+        localStorage.setItem('ck_units', JSON.stringify(unitsData));
+      }
+      renderAll();
+      return;
+    }
+
+    const [uRes, iRes, rRes, usrRes] = await Promise.all([
+      db.from('master_units').select('*').order('unit_code'),
+      db.from('master_items').select('*').order('category'),
+      db.from('room_inspections').select('*').order('created_at', { ascending: false }).limit(60),
+      db.from('app_users').select('id, username, full_name, role, is_active').eq('is_active', true).order('full_name')
+    ]);
+    if (uRes.data) { unitsData = uRes.data; localStorage.setItem('ck_units', JSON.stringify(unitsData)); }
+    if (iRes.data) {
+      itemsData = iRes.data;
+      if (isManagerRole()) {
+        await ensureDefaultShiftsInDb();
+        await ensureDefaultChecklistItemsInDb();
+        await ensureDefaultRepairMasterInDb();
+      }
+      localStorage.setItem('ck_items', JSON.stringify(itemsData));
+    }
+    if (rRes.data) {
+      inspectionsData = rRes.data;
+      localStorage.setItem('ck_inspections', JSON.stringify(inspectionsData));
+      if (inspectionsData[0] && !lastKnownReportId) { lastKnownReportId = inspectionsData[0].id; localStorage.setItem('ck_last_seen_id', inspectionsData[0].id); }
+    }
+    if (usrRes.data) { usersData = usrRes.data; localStorage.setItem('ck_users', JSON.stringify(usersData)); }
     syncApprovalConfigFromItems();
     rebuildShiftsFromItems();
     renderAll();
-    return;
-  }
-  const [uRes, iRes, rRes, usrRes] = await Promise.all([
-    db.from('master_units').select('*').order('unit_code'),
-    db.from('master_items').select('*').order('category'),
-    db.from('room_inspections').select('*').order('created_at', { ascending: false }).limit(200),
-    db.from('app_users').select('id, username, full_name, role, is_active').eq('is_active', true).order('full_name')
-  ]);
-  if (uRes.data) { unitsData = uRes.data; localStorage.setItem('ck_units', JSON.stringify(unitsData)); }
-  if (iRes.data) {
-    itemsData = iRes.data;
-    if (isManagerRole()) {
-      await ensureDefaultShiftsInDb();
-      await ensureDefaultChecklistItemsInDb();
-      await ensureDefaultRepairMasterInDb();
+  } finally {
+    isLoadingAllData = false;
+    if (pendingLoadAllData) {
+      const nextLight = pendingLightOnlyFlag;
+      pendingLoadAllData = false;
+      pendingLightOnlyFlag = false;
+      setTimeout(() => { loadAllData(nextLight); }, 350);
     }
-    localStorage.setItem('ck_items', JSON.stringify(itemsData));
   }
-  if (rRes.data) {
-    inspectionsData = rRes.data;
-    localStorage.setItem('ck_inspections', JSON.stringify(inspectionsData));
-    if (inspectionsData[0] && !lastKnownReportId) { lastKnownReportId = inspectionsData[0].id; localStorage.setItem('ck_last_seen_id', inspectionsData[0].id); }
-  }
-  if (usrRes.data) { usersData = usrRes.data; localStorage.setItem('ck_users', JSON.stringify(usersData)); }
-  syncApprovalConfigFromItems();
-  rebuildShiftsFromItems();
-  renderAll();
 }
 
 function renderAll() {
@@ -5451,6 +5505,9 @@ async function processInspectionSubmit(alsoSendWa = false) {
   if (!unit) return alert('Pilih unit kamar terlebih dahulu!');
 
   const chks = Array.from(document.querySelectorAll('.inspect-chk'));
+  if (!chks.length) {
+    return alert('Daftar ceklis kamar belum termuat. Silakan muat ulang halaman.');
+  }
   const checklistData = chks.map(c => ({ item: c.dataset.name, checked: c.checked, critical: c.dataset.critical === 'true' }));
   const checkedCount = checklistData.filter(c => c.checked).length;
   const score = checklistData.length ? Math.round((checkedCount / checklistData.length) * 100) : 100;
@@ -6690,7 +6747,7 @@ function renderDapurAndSecurityBoards() {
         ` : `
           <div class="space-y-2.5">
             ${occupied.map(u => {
-              const masukVal = u.pasien_masuk_jam ? new Date(u.pasien_masuk_jam).toISOString().slice(0, 16) : '';
+              const masukVal = toLocalDateTimeInputValue(u.pasien_masuk_jam);
               const masukDisplay = u.pasien_masuk_jam
                 ? new Date(u.pasien_masuk_jam).toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit' }) + ' WIB'
                 : 'Belum dicatat';
