@@ -1,16 +1,18 @@
-// Service Worker v9.0 — Cek Kesiapan Kamar (RS Khusus Bedah SS Medika)
-const CACHE_NAME = 'cek-kamar-v9.5';
-const ASSETS_TO_CACHE = [
+const CACHE_NAME = 'cek-kamar-v8.6';
+const CORE_ASSETS = [
   './',
   './index.html',
-  './app.js?v=9.5',
-  './manifest.json'
+  './app.js?v=8.6',
+  './manifest.json',
+  './192x192.png'
 ];
 
 self.addEventListener('install', (event) => {
   self.skipWaiting();
   event.waitUntil(
-    caches.open(CACHE_NAME).then((cache) => cache.addAll(ASSETS_TO_CACHE).catch(() => {}))
+    caches.open(CACHE_NAME).then((cache) =>
+      Promise.allSettled(CORE_ASSETS.map((asset) => cache.add(asset)))
+    )
   );
 });
 
@@ -24,65 +26,132 @@ self.addEventListener('activate', (event) => {
 
 self.addEventListener('fetch', (event) => {
   if (event.request.method !== 'GET') return;
+  const url = new URL(event.request.url);
+  if (url.hostname.includes('supabase.co')) return;
+
   event.respondWith(
     fetch(event.request)
       .then((res) => {
-        const copy = res.clone();
-        caches.open(CACHE_NAME).then((cache) => cache.put(event.request, copy)).catch(() => {});
+        if (res && res.status === 200 && res.type === 'basic') {
+          const clone = res.clone();
+          caches.open(CACHE_NAME).then((cache) => cache.put(event.request, clone)).catch(() => {});
+        }
         return res;
       })
       .catch(() => caches.match(event.request))
   );
 });
 
-// Menerima Web Push saat aplikasi tertutup / layar HP terkunci
+// Menerima Background Web Push saat aplikasi ditutup / layar HP terkunci
 self.addEventListener('push', (event) => {
   let payload = {
     title: 'Cek Kesiapan Kamar',
-    body: 'Ada pembaruan status kamar.',
-    target_roles: [],
-    event_id: String(Date.now()),
-    speak_text: ''
+    body: 'Ada tugas atau pembaruan status kamar baru.',
+    spokenText: '',
+    unit_name: '',
+    floor: '',
+    teknisi_items: '',
+    url: './',
+    tag: 'cek-kamar-push-' + Date.now()
   };
 
-  if (event.data) {
-    try {
-      payload = Object.assign(payload, event.data.json());
-    } catch (e) {
-      payload.body = event.data.text();
+  try {
+    if (event.data) {
+      const parsed = event.data.json();
+      payload = Object.assign(payload, parsed);
     }
+  } catch (e) {
+    if (event.data) payload.body = event.data.text();
   }
 
-  const options = {
-    body: payload.body,
-    icon: './icon-192.png',
-    badge: './icon-192.png',
-    tag: 'cek-kamar-' + (payload.event_id || Date.now()),
-    renotify: false,
-    data: payload
-  };
+  // Format kalimat natural Bahasa Indonesia agar dibacakan jelas oleh Android TTS / Audify / ByVoice
+  const roomClean = String(payload.unit_name || '').replace(/^kamar\s*/i, '').trim();
+  const floorClean = String(payload.floor || '').replace(/^lantai\s*/i, '').trim();
+  const roomPart = roomClean ? `kamar ${roomClean}` : '';
+  const floorPart = floorClean ? ` lantai ${floorClean}` : '';
+  const techPart = payload.teknisi_items ? `. Tugas teknisi: ${payload.teknisi_items}` : '';
+
+  const finalTitle = payload.title || (roomPart ? `Siapkan ${roomPart}${floorPart}` : 'Tugas Kesiapan Kamar');
+  const finalBody = payload.body || (roomPart
+    ? `Perhatian, siapkan ${roomPart}${floorPart}${techPart}.`
+    : 'Segera cek aplikasi Cek Kesiapan Kamar.');
+
+  const textToSpeak = payload.spokenText || (roomPart
+    ? `Perhatian, siapkan ${roomPart}${floorPart}${techPart}.`
+    : `${finalTitle}. ${finalBody}`);
 
   event.waitUntil(
-    self.registration.showNotification(payload.title, options).then(async () => {
-      const clientList = await self.clients.matchAll({ type: 'window', includeUncontrolled: true });
-      for (const client of clientList) {
-        client.postMessage({
-          type: 'SPEAK_NOTIFICATION',
-          payload: payload
+    Promise.all([
+      self.registration.showNotification(finalTitle, {
+        body: finalBody,
+        icon: './192x192.png',
+        badge: './192x192.png',
+        tag: payload.tag,
+        renotify: true,
+        requireInteraction: true,
+        silent: false,
+        vibrate: [400, 150, 400, 150, 600],
+        data: {
+          url: payload.url || './',
+          spokenText: textToSpeak
+        }
+      }),
+      // Kirim perintah suara TTS ke tab aplikasi jika masih terbuka di latar belakang
+      self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then((windowClients) => {
+        windowClients.forEach((client) => {
+          client.postMessage({
+            type: 'SPEAK_NOTIFICATION',
+            text: textToSpeak,
+            title: finalTitle,
+            body: finalBody
+          });
         });
-      }
-    })
+      })
+    ])
   );
 });
 
+// Pesan langsung dari halaman foreground ke Service Worker
+self.addEventListener('message', (event) => {
+  const data = event.data || {};
+  if (data.type === 'SHOW_ALERT') {
+    event.waitUntil(
+      self.registration.showNotification(data.title || 'Cek Kesiapan Kamar', {
+        body: data.body || '',
+        icon: './192x192.png',
+        badge: './192x192.png',
+        tag: data.tag || 'cek-kamar-alert',
+        renotify: true,
+        requireInteraction: true,
+        silent: false,
+        vibrate: [400, 150, 400, 150, 600],
+        data: {
+          url: data.url || './',
+          spokenText: data.spokenText || `${data.title || ''}. ${data.body || ''}`
+        }
+      })
+    );
+  }
+});
+
+// Membuka atau memfokuskan tab aplikasi saat notifikasi diketuk & membacakan tugasnya
 self.addEventListener('notificationclick', (event) => {
   event.notification.close();
+  const targetUrl = (event.notification.data && event.notification.data.url) || './';
+  const spokenText = (event.notification.data && event.notification.data.spokenText) || '';
+
   event.waitUntil(
-    self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then((clientList) => {
-      for (const client of clientList) {
-        if ('focus' in client) return client.focus();
+    clients.matchAll({ type: 'window', includeUncontrolled: true }).then((windowClients) => {
+      for (const client of windowClients) {
+        if ('focus' in client) {
+          if (spokenText) {
+            client.postMessage({ type: 'SPEAK_NOTIFICATION', text: spokenText });
+          }
+          client.navigate(targetUrl).catch(() => {});
+          return client.focus();
+        }
       }
-      if (self.clients.openWindow) return self.clients.openWindow('./');
+      if (clients.openWindow) return clients.openWindow(targetUrl);
     })
   );
 });
