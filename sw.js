@@ -1,8 +1,9 @@
-const CACHE_NAME = 'cek-kamar-v8.6';
+const CACHE_NAME = 'cek-kamar-v8.8';
 const CORE_ASSETS = [
   './',
   './index.html',
-  './app.js?v=8.6',
+  './app.js?v=8.8',
+  './app_v86_patch.js?v=8.8',
   './manifest.json',
   './192x192.png'
 ];
@@ -52,7 +53,7 @@ self.addEventListener('push', (event) => {
     floor: '',
     teknisi_items: '',
     url: './',
-    tag: 'cek-kamar-push-' + Date.now()
+    tag: 'cek-kamar-panggilan'
   };
 
   try {
@@ -71,7 +72,7 @@ self.addEventListener('push', (event) => {
   const floorPart = floorClean ? ` lantai ${floorClean}` : '';
   const techPart = payload.teknisi_items ? `. Tugas teknisi: ${payload.teknisi_items}` : '';
 
-  const finalTitle = payload.title || (roomPart ? `Siapkan ${roomPart}${floorPart}` : 'Tugas Kesiapan Kamar');
+  const finalTitle = payload.title || (roomPart ? `Siapkan ${roomPart}${floorPart}` : 'Panggilan Tugas Kamar');
   const finalBody = payload.body || (roomPart
     ? `Perhatian, siapkan ${roomPart}${floorPart}${techPart}.`
     : 'Segera cek aplikasi Cek Kesiapan Kamar.');
@@ -80,17 +81,23 @@ self.addEventListener('push', (event) => {
     ? `Perhatian, siapkan ${roomPart}${floorPart}${techPart}.`
     : `${finalTitle}. ${finalBody}`);
 
+  // Gunakan tag unik per kamar agar setiap panggilan baru tetap bergetar & membangunkan layar
+  const dynamicTag = roomClean ? `cek-kamar-panggilan-${roomClean}` : (payload.tag || 'cek-kamar-panggilan');
+
   event.waitUntil(
     Promise.all([
       self.registration.showNotification(finalTitle, {
         body: finalBody,
         icon: './192x192.png',
         badge: './192x192.png',
-        tag: payload.tag,
+        tag: dynamicTag,
         renotify: true,
         requireInteraction: true,
         silent: false,
-        vibrate: [400, 150, 400, 150, 600],
+        vibrate: [800, 300, 800, 300, 800, 300, 1000],
+        actions: [
+          { action: 'open_and_speak', title: '🔊 Buka & Bacakan Tugas' }
+        ],
         data: {
           url: payload.url || './',
           spokenText: textToSpeak
@@ -116,15 +123,18 @@ self.addEventListener('message', (event) => {
   const data = event.data || {};
   if (data.type === 'SHOW_ALERT') {
     event.waitUntil(
-      self.registration.showNotification(data.title || 'Cek Kesiapan Kamar', {
+      self.registration.showNotification(data.title || 'Panggilan Tugas Kamar', {
         body: data.body || '',
         icon: './192x192.png',
         badge: './192x192.png',
-        tag: data.tag || 'cek-kamar-alert',
+        tag: data.tag || 'cek-kamar-panggilan',
         renotify: true,
         requireInteraction: true,
         silent: false,
-        vibrate: [400, 150, 400, 150, 600],
+        vibrate: [800, 300, 800, 300, 800, 300, 1000],
+        actions: [
+          { action: 'open_and_speak', title: '🔊 Buka & Bacakan Tugas' }
+        ],
         data: {
           url: data.url || './',
           spokenText: data.spokenText || `${data.title || ''}. ${data.body || ''}`
@@ -134,11 +144,18 @@ self.addEventListener('message', (event) => {
   }
 });
 
-// Membuka atau memfokuskan tab aplikasi saat notifikasi diketuk & membacakan tugasnya
+// Membuka atau memfokuskan tab aplikasi saat notifikasi diketuk & otomatis membacakan tugasnya
 self.addEventListener('notificationclick', (event) => {
   event.notification.close();
-  const targetUrl = (event.notification.data && event.notification.data.url) || './';
+  const baseUrl = (event.notification.data && event.notification.data.url) || './';
   const spokenText = (event.notification.data && event.notification.data.spokenText) || '';
+
+  // Sisipkan parameter ?speak=... pada URL agar jika aplikasi baru dibuka dari keadaan mati total, halaman langsung membacakan tugasnya
+  let targetUrl = baseUrl;
+  if (spokenText) {
+    const sep = baseUrl.includes('?') ? '&' : '?';
+    targetUrl = `${baseUrl}${sep}speak=${encodeURIComponent(spokenText)}`;
+  }
 
   event.waitUntil(
     clients.matchAll({ type: 'window', includeUncontrolled: true }).then((windowClients) => {
