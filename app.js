@@ -7437,124 +7437,204 @@ processInspectionSubmit = async function(alsoSendWa = false) {
   });
 })();
 // ============================================================================
-// PATCH V9.3 — PAKSA KUNCI TAMPILAN DAPUR & SECURITY SAAT LOGIN / PINDAH TAB
+// PATCH V9.3 FINAL — ROLE DAPUR, SECURITY, TOMBOL DAPUR PERAWAT, & KUNCI NAV
 // ============================================================================
 (function () {
-  function enforceDapurSecurityView() {
-    const role = (window.currentUser?.role || '').toLowerCase().trim();
-    if (role !== 'dapur' && role !== 'security') return;
+  'use strict';
 
-    // 1. Sembunyikan 4 menu bawah selain Dasbor
-    const navGrid = document.getElementById('bottom-nav-grid');
-    if (navGrid) {
-      navGrid.className = 'max-w-3xl mx-auto grid grid-cols-1 gap-1.5';
-      navGrid.querySelectorAll('button').forEach((btn) => {
-        const isDash = btn.id === 'nav-item-dashboard' || btn.dataset.tab === 'dashboard';
-        btn.style.display = isDash ? 'flex' : 'none';
-        if (isDash) btn.classList.add('nav-btn-active');
-      });
+  window.isDapurRole = function () {
+    return currentUser && (currentUser.role || '').toLowerCase().trim() === 'dapur';
+  };
+  window.isSecurityRole = function () {
+    return currentUser && (currentUser.role || '').toLowerCase().trim() === 'security';
+  };
+  window.isPetugasRole = function () {
+    return currentUser &&
+      !isManagerRole() &&
+      !isPerawatRole() &&
+      !isTeknisiRole() &&
+      !isDapurRole() &&
+      !isSecurityRole();
+  };
+
+  if (Array.isArray(ACCOUNT_ROLE_OPTIONS)) {
+    if (!ACCOUNT_ROLE_OPTIONS.some(o => o.value === 'dapur')) {
+      ACCOUNT_ROLE_OPTIONS.splice(3, 0, { value: 'dapur', label: 'Role: Petugas Dapur (Jadwal Makan Pasien)' });
     }
-
-    // 2. Tutup Form Cek Kamar / Analitik / Pengaturan, paksa buka tab-dashboard
-    document.querySelectorAll('.page-section').forEach((sec) => {
-      if (sec.id === 'tab-dashboard') {
-        sec.classList.remove('hidden');
-        sec.style.display = 'block';
-      } else {
-        sec.classList.add('hidden');
-        sec.style.display = 'none';
-      }
-    });
-
-    // 3. Sembunyikan statistik 3 kotak & tombol Scan QR
-    const statSiapEl = document.getElementById('stat-siap');
-    const statsRow = statSiapEl ? statSiapEl.closest('.grid') : null;
-    if (statsRow) statsRow.style.display = 'none';
-
-    const dashSection = document.getElementById('tab-dashboard');
-    if (dashSection) {
-      dashSection.querySelectorAll('button').forEach((btn) => {
-        if ((btn.textContent || '').includes('Scan QR')) btn.style.display = 'none';
-      });
-    }
-
-    // 4. Render papan Dapur atau Security
-    const board = document.getElementById('role-specific-board-container');
-    const grid = document.getElementById('dashboard-unit-grid');
-    const units = window.unitsData || [];
-    if (board && grid) {
-      board.classList.remove('hidden');
-      board.style.display = 'block';
-      grid.classList.add('hidden');
-      grid.style.display = 'none';
-
-      if (role === 'dapur') {
-        const occupied = units.filter((u) => u.is_occupied || u.pasien_masuk_jam || u.status === 'terisi');
-        board.innerHTML = `
-          <div class="glass-card rounded-2xl p-4 border border-amber-200 bg-amber-50/80 space-y-1">
-            <h2 class="text-sm font-extrabold text-amber-950">🍽️ Jadwal Makan & Kamar Terisi (Unit Dapur)</h2>
-            <p class="text-[11px] text-amber-800">Daftar kamar dengan jadwal pasien masuk dari Perawat.</p>
-          </div>
-          ${occupied.length === 0
-            ? '<div class="glass-card rounded-2xl p-8 text-center text-xs text-slate-500">Belum ada informasi pasien masuk dari Perawat.</div>'
-            : occupied.map((u) => `
-              <div class="glass-card rounded-2xl p-4 border border-slate-200 space-y-2.5">
-                <div class="flex items-center justify-between">
-                  <div>
-                    <span class="text-[10px] font-mono text-slate-400">${escapeHtml(u.unit_code)} • ${escapeHtml(u.floor || '')}</span>
-                    <h3 class="text-sm font-extrabold text-slate-900">${escapeHtml(u.unit_name)}</h3>
-                  </div>
-                  <span class="text-[10px] font-extrabold px-2.5 py-1 rounded-full bg-emerald-100 text-emerald-800">TERISI</span>
-                </div>
-                <div class="bg-slate-50 rounded-xl p-2.5 text-xs space-y-1">
-                  <p><strong>Jam Pasien Masuk:</strong> ${escapeHtml(u.pasien_masuk_jam || '-')}</p>
-                  <p><strong>Jadwal Penyajian Makan:</strong> ${escapeHtml(u.dapur_jadwal_saji || 'Belum dicatat')}</p>
-                </div>
-                <button type="button" onclick="catatJamSajiDapur('${escapeHtml(u.id)}', '${escapeHtml(u.unit_name)}')"
-                  class="w-full py-2.5 bg-amber-600 hover:bg-amber-700 text-white font-extrabold rounded-xl text-xs">
-                  🍽️ Catat / Ubah Jam Penyajian Makanan
-                </button>
-              </div>
-            `).join('')
-          }
-        `;
-      } else if (role === 'security') {
-        board.innerHTML = `
-          <div class="glass-card rounded-2xl p-4 border border-slate-300 bg-slate-100 space-y-1">
-            <h2 class="text-sm font-extrabold text-slate-900">🛡️ Pantauan Status Kamar — Pos Security</h2>
-            <p class="text-[11px] text-slate-600">Status ringkas keterisian seluruh kamar rawat inap.</p>
-          </div>
-          <div class="grid grid-cols-2 sm:grid-cols-3 gap-2.5">
-            ${units.map((u) => {
-              const terisi = Boolean(u.is_occupied || u.pasien_masuk_jam || u.status === 'terisi');
-              return `
-                <div class="glass-card rounded-2xl p-3.5 border ${terisi ? 'border-rose-200 bg-rose-50/60' : 'border-emerald-200 bg-emerald-50/60'}">
-                  <p class="text-[10px] font-mono text-slate-500">${escapeHtml(u.unit_code)} • ${escapeHtml(u.floor || '')}</p>
-                  <p class="text-xs font-extrabold text-slate-900 truncate mt-0.5">${escapeHtml(u.unit_name)}</p>
-                  <span class="inline-block mt-2 text-[10px] font-extrabold px-2.5 py-0.5 rounded-full ${terisi ? 'bg-rose-600 text-white' : 'bg-emerald-600 text-white'}">
-                    ${terisi ? 'TERISI' : 'KOSONG'}
-                  </span>
-                </div>
-              `;
-            }).join('')}
-          </div>
-        `;
-      }
+    if (!ACCOUNT_ROLE_OPTIONS.some(o => o.value === 'security')) {
+      ACCOUNT_ROLE_OPTIONS.splice(4, 0, { value: 'security', label: 'Role: Security (Pantau Kamar Terisi)' });
     }
   }
 
-  // Bungkus fungsi switchTab agar Dapur/Security tidak bisa pindah ke tab lain
+  const origRoleLabel = window.roleLabel;
+  window.roleLabel = function (role) {
+    const r = (role || '').toLowerCase().trim();
+    if (r === 'dapur') return 'Petugas Dapur';
+    if (r === 'security') return 'Security';
+    return origRoleLabel ? origRoleLabel(role) : role;
+  };
+
+  window.openDapurInfoModal = async function (unitId, unitName) {
+    const jam = prompt('Info Bagian Dapur — ' + unitName + '\nMasukkan jam rencana pasien masuk kamar (contoh: 14:30 WIB):');
+    if (!jam || !jam.trim()) return;
+    const jamBersih = escapeHtml(jam.trim());
+
+    const { error } = await db.rpc('update_room_dapur_info', {
+      p_unit_id: unitId,
+      p_pasien_masuk_jam: jamBersih,
+      p_dapur_jadwal_saji: null,
+      p_is_occupied: true
+    });
+    if (error) return alert('Gagal mengirim info ke Dapur: ' + error.message);
+
+    const loc = getUnitFloorAndRoomText(unitName, unitId);
+    const msg = 'Info bagian dapur, pasien masuk ' + loc.spokenLocation + ' pukul ' + jamBersih + '.';
+    if (typeof speakIndonesianAlert === 'function') speakIndonesianAlert(msg);
+
+    await dispatchWebPushToRoles(['dapur', 'manajemen'], {
+      title: 'Pasien Masuk: ' + unitName,
+      body: msg,
+      spokenText: msg,
+      unit_name: unitName,
+      floor: loc.floorRaw
+    });
+
+    alert('Berhasil! Info jam masuk pasien (' + jamBersih + ') untuk ' + unitName + ' sudah dikirim ke Dapur.');
+    if (typeof loadAllData === 'function') await loadAllData();
+  };
+
+  window.catatJamSajiDapur = async function (unitId, unitName) {
+    const jadwal = prompt('Catat Jadwal Penyajian Makanan — ' + unitName + '\n(Contoh: 18:00 WIB - Diet Lunak / Makan Malam):');
+    if (!jadwal || !jadwal.trim()) return;
+
+    const { error } = await db.rpc('update_room_dapur_info', {
+      p_unit_id: unitId,
+      p_pasien_masuk_jam: null,
+      p_dapur_jadwal_saji: jadwal.trim(),
+      p_is_occupied: true
+    });
+    if (error) return alert('Gagal menyimpan jadwal makan: ' + error.message);
+
+    alert('Jadwal penyajian makanan untuk ' + unitName + ' tersimpan.');
+    if (typeof loadAllData === 'function') await loadAllData();
+  };
+
+  function enforceRoleViews() {
+    if (!window.currentUser) return;
+    const role = (window.currentUser.role || '').toLowerCase().trim();
+    const grid = document.getElementById('dashboard-unit-grid');
+    const board = document.getElementById('role-specific-board-container');
+    const units = window.unitsData || [];
+
+    if (role === 'dapur' || role === 'security') {
+      const navGrid = document.getElementById('bottom-nav-grid');
+      if (navGrid) {
+        navGrid.className = 'max-w-3xl mx-auto grid grid-cols-1 gap-1.5';
+        navGrid.querySelectorAll('button').forEach(btn => {
+          const isDash = btn.id === 'nav-item-dashboard' || btn.dataset.tab === 'dashboard';
+          btn.style.display = isDash ? 'flex' : 'none';
+          if (isDash) btn.classList.add('nav-btn-active');
+        });
+      }
+
+      document.querySelectorAll('.page-section').forEach(sec => {
+        const isDash = sec.id === 'tab-dashboard';
+        sec.classList.toggle('hidden', !isDash);
+        sec.style.display = isDash ? 'block' : 'none';
+      });
+
+      const statSiapEl = document.getElementById('stat-siap');
+      const statsRow = statSiapEl ? statSiapEl.closest('.grid') : null;
+      if (statsRow) statsRow.style.display = 'none';
+
+      const dashSection = document.getElementById('tab-dashboard');
+      if (dashSection) {
+        dashSection.querySelectorAll('button').forEach(btn => {
+          if ((btn.textContent || '').includes('Scan QR')) btn.style.display = 'none';
+        });
+      }
+
+      if (board && grid) {
+        board.classList.remove('hidden');
+        board.style.display = 'block';
+        grid.classList.add('hidden');
+        grid.style.display = 'none';
+
+        if (role === 'dapur') {
+          const occupied = units.filter(u => u.is_occupied || u.pasien_masuk_jam || u.status === 'terisi');
+          let html = '<div class="glass-card rounded-2xl p-4 border border-amber-200 bg-amber-50/80 space-y-1">' +
+            '<h2 class="text-sm font-extrabold text-amber-950">🍽️ Jadwal Makan & Kamar Terisi (Unit Dapur)</h2>' +
+            '<p class="text-[11px] text-amber-800">Daftar kamar dengan jadwal pasien masuk dari Perawat.</p></div>';
+          if (occupied.length === 0) {
+            html += '<div class="glass-card rounded-2xl p-8 text-center text-xs text-slate-500">Belum ada informasi pasien masuk dari Perawat.</div>';
+          } else {
+            html += occupied.map(u =>
+              '<div class="glass-card rounded-2xl p-4 border border-slate-200 space-y-2.5">' +
+                '<div class="flex items-center justify-between"><div>' +
+                  '<span class="text-[10px] font-mono text-slate-400">' + escapeHtml(u.unit_code) + ' • ' + escapeHtml(u.floor || '') + '</span>' +
+                  '<h3 class="text-sm font-extrabold text-slate-900">' + escapeHtml(u.unit_name) + '</h3>' +
+                '</div><span class="text-[10px] font-extrabold px-2.5 py-1 rounded-full bg-emerald-100 text-emerald-800">TERISI</span></div>' +
+                '<div class="bg-slate-50 rounded-xl p-2.5 text-xs space-y-1">' +
+                  '<p><strong>Jam Pasien Masuk:</strong> ' + escapeHtml(u.pasien_masuk_jam || '-') + '</p>' +
+                  '<p><strong>Jadwal Penyajian Makan:</strong> ' + escapeHtml(u.dapur_jadwal_saji || 'Belum dicatat') + '</p>' +
+                '</div>' +
+                '<button type="button" onclick="catatJamSajiDapur(\'' + escapeHtml(u.id) + '\', \'' + escapeHtml(u.unit_name) + '\')" class="w-full py-2.5 bg-amber-600 hover:bg-amber-700 text-white font-extrabold rounded-xl text-xs">🍽️ Catat / Ubah Jam Penyajian Makanan</button>' +
+              '</div>'
+            ).join('');
+          }
+          board.innerHTML = html;
+        } else {
+          let html = '<div class="glass-card rounded-2xl p-4 border border-slate-300 bg-slate-100 space-y-1">' +
+            '<h2 class="text-sm font-extrabold text-slate-900">🛡️ Pantauan Status Kamar — Pos Security</h2>' +
+            '<p class="text-[11px] text-slate-600">Status ringkas keterisian seluruh kamar rawat inap.</p></div>' +
+            '<div class="grid grid-cols-2 sm:grid-cols-3 gap-2.5">';
+          html += units.map(u => {
+            const terisi = Boolean(u.is_occupied || u.pasien_masuk_jam || u.status === 'terisi');
+            return '<div class="glass-card rounded-2xl p-3.5 border ' + (terisi ? 'border-rose-200 bg-rose-50/60' : 'border-emerald-200 bg-emerald-50/60') + '">' +
+              '<p class="text-[10px] font-mono text-slate-500">' + escapeHtml(u.unit_code) + ' • ' + escapeHtml(u.floor || '') + '</p>' +
+              '<p class="text-xs font-extrabold text-slate-900 truncate mt-0.5">' + escapeHtml(u.unit_name) + '</p>' +
+              '<span class="inline-block mt-2 text-[10px] font-extrabold px-2.5 py-0.5 rounded-full ' + (terisi ? 'bg-rose-600 text-white' : 'bg-emerald-600 text-white') + '">' +
+              (terisi ? 'TERISI' : 'KOSONG') + '</span></div>';
+          }).join('') + '</div>';
+          board.innerHTML = html;
+        }
+      }
+      return;
+    }
+
+    if (role === 'perawat' && grid) {
+      grid.querySelectorAll('.glass-card').forEach(card => {
+        if (card.querySelector('.btn-info-dapur')) return;
+        const pulangBtn = Array.from(card.querySelectorAll('button')).find(b => (b.textContent || '').includes('Pasien Pulang'));
+        if (!pulangBtn) return;
+        const onclickAttr = pulangBtn.getAttribute('onclick') || '';
+        const match = onclickAttr.match(/sendNurseRoomAction\('([^']+)',\s*'([^']+)'/);
+        if (!match) return;
+        const unitId = match[1];
+        const unitName = match[2];
+        const unitObj = units.find(x => String(x.id) === String(unitId));
+        const jamInfo = unitObj && unitObj.pasien_masuk_jam ? ' (' + unitObj.pasien_masuk_jam + ')' : '';
+
+        const dapurBtn = document.createElement('button');
+        dapurBtn.type = 'button';
+        dapurBtn.className = 'btn-info-dapur nurse-btn w-full py-2 px-2 bg-gradient-to-r from-emerald-600 to-teal-700 text-white shadow-sm font-extrabold rounded-xl text-[11px] flex items-center justify-center gap-1.5 transition';
+        dapurBtn.innerHTML = '<span>🍽️</span> Info Dapur: Jam Pasien Masuk' + escapeHtml(jamInfo);
+        dapurBtn.onclick = function () { openDapurInfoModal(unitId, unitName); };
+        pulangBtn.parentElement.insertAdjacentElement('afterend', dapurBtn);
+      });
+    }
+  }
+
   const origSwitchTab = window.switchTab;
   window.switchTab = function (tabName) {
     const role = (window.currentUser?.role || '').toLowerCase().trim();
     if (role === 'dapur' || role === 'security') {
       if (origSwitchTab) origSwitchTab('dashboard');
-      enforceDapurSecurityView();
+      enforceRoleViews();
       return;
     }
     if (origSwitchTab) origSwitchTab(tabName);
   };
 
-  // Jalankan berkala selama 3 detik pertama setelah login/load data selesai
-  setInterval(enforceDapurSecurityView, 700);
+  setInterval(enforceRoleViews, 600);
 })();
