@@ -3,7 +3,7 @@ const CACHE_NAME = 'cek-kamar-v9.5';
 const ASSETS_TO_CACHE = [
   './',
   './index.html',
-  './app.js?v=9.0',
+  './app.js?v=9.5',
   './manifest.json'
 ];
 
