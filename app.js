@@ -526,6 +526,26 @@ async function toggleApprovalMode() {
   playNotificationChime();
 }
 
+// Adapter untuk checkbox ganda di kartu Pengaturan Approval
+async function toggleApprovalSetting(key, checked) {
+  if (!isManagerRole()) return;
+  localStorage.setItem(key === 'require_nurse_approval' ? 'ck_require_nurse_approval' : 'ck_require_mgmt_approval', checked ? 'true' : 'false');
+  if (key === 'require_nurse_approval') {
+    requireApprovalMode = !!checked;
+    localStorage.setItem('ck_require_approval', checked ? 'true' : 'false');
+    renderApprovalToggleCard();
+    renderDashboard();
+    if (navigator.onLine) {
+      try {
+        const valueStr = checked ? 'ON' : 'OFF';
+        const existingCfg = itemsData.find(i => i.category === APPROVAL_CONFIG_KEY);
+        if (existingCfg) await db.from('master_items').update({ item_name: valueStr }).eq('id', existingCfg.id);
+        else await db.from('master_items').insert([{ item_name: valueStr, category: APPROVAL_CONFIG_KEY, is_critical: false }]);
+      } catch (e) {}
+    }
+  }
+}
+
 async function ensureDefaultShiftsInDb() {
   if (!navigator.onLine || !isManagerRole()) return;
   try {
@@ -1457,27 +1477,29 @@ async function cancelAdmissionRequest(unitId, unitName) {
   }).eq('id', siapkanRec.id);
   if (updErr) return alert('Gagal membatalkan permintaan: ' + updErr.message);
 
-  await db.from('master_units').update({
+  const { error: resetUnitErr } = await db.from('master_units').update({
     status: 'kosong',
     last_checked_by: '',
     last_checked_at: new Date().toISOString(),
     is_occupied: false,
     pasien_masuk_jam: null,
     dapur_jadwal_saji: null
-  }).eq('id', unitId).catch(async () => {
+  }).eq('id', unitId);
+
+  if (resetUnitErr) {
     await db.from('master_units').update({
       status: 'kosong',
       last_checked_by: '',
       last_checked_at: new Date().toISOString()
     }).eq('id', unitId);
-  });
+  }
 
   closeNurseNotificationForUnit(unitId);
   playNotificationChime(false);
   speakIndonesianAlert(`Permintaan pasien masuk kamar ${loc.spokenLocation} dibatalkan.`);
   if (navigator.vibrate) navigator.vibrate([180, 80, 180]);
 
-  await loadAllData();
+  await loadAllData(true);
   restartNurseReminderIfNeeded();
   alert(`Permintaan Pasien Masuk untuk ${unitName} dibatalkan.\nPengingat & notifikasi dihentikan, tombol "Siapkan Kamar" dibuka kembali.`);
 }
@@ -2648,9 +2670,21 @@ function renderRepairHistoryList() {
     }
   }
 
-  const staffOptions = ['<option value="Tim Teknisi">Tim Teknisi</option>']
-    .concat(usersData.filter(u => ['teknisi', 'petugas'].includes((u.role || '').toLowerCase())).map(u => `<option value="${escapeHtml(u.full_name)}">${escapeHtml(u.full_name)} (${escapeHtml(roleLabel(u.role))})</option>`))
-    .join('');
+  const buildStaffOptionsForAssignee = (currentAssignee) => {
+    const cleanAssignee = String(currentAssignee || '').trim();
+    const isTim = !cleanAssignee || cleanAssignee === 'Tim Teknisi' || cleanAssignee === 'Belum Ditugaskan';
+    const baseOpt = `<option value="Tim Teknisi"${isTim ? ' selected' : ''}>Tim Teknisi</option>`;
+    const candidates = usersData.filter(u => ['teknisi', 'petugas'].includes((u.role || '').toLowerCase()));
+    const hasMatch = candidates.some(u => u.full_name === cleanAssignee);
+    const extraOpt = (!isTim && !hasMatch)
+      ? `<option value="${escapeHtml(cleanAssignee)}" selected>${escapeHtml(cleanAssignee)}</option>`
+      : '';
+    const userOpts = candidates.map(u => {
+      const selAttr = (!isTim && u.full_name === cleanAssignee) ? ' selected' : '';
+      return `<option value="${escapeHtml(u.full_name)}"${selAttr}>${escapeHtml(u.full_name)} (${escapeHtml(roleLabel(u.role))})</option>`;
+    }).join('');
+    return baseOpt + extraOpt + userOpts;
+  };
 
   const cardShell = (r, inner) => {
     const status = getRepairTaskStatus(r);
@@ -2767,7 +2801,7 @@ function renderRepairHistoryList() {
         <div class="bg-indigo-50/80 border border-indigo-200 rounded-xl p-2.5 space-y-1.5">
           <label class="block text-[10px] font-extrabold text-indigo-950">Pilih Teknisi yang Memperbaiki:</label>
           <select onchange="quickAssignRepairWorker('${escapeHtml(r.id)}', this.value)" class="w-full px-2.5 py-2 rounded-lg bg-white border border-indigo-200 text-xs font-bold text-slate-800 outline-none">
-            ${staffOptions.replace('selected', '')}
+            ${buildStaffOptionsForAssignee(parseNotesMetadata(r.notes).executor)}
           </select>
         </div>` : '';
 
@@ -3044,6 +3078,14 @@ function getLocalYmd(dateStr) {
 
 function getLocalYmdFromDate(d) {
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+}
+
+function toLocalDateTimeInputValue(isoString) {
+  if (!isoString) return '';
+  const d = new Date(isoString);
+  if (Number.isNaN(d.getTime())) return '';
+  const pad = (n) => String(n).padStart(2, '0');
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
 }
 
 function getFilteredExportData() {
@@ -4221,7 +4263,7 @@ function startRealtimeReportListener() {
       else if (data[0].id !== lastKnownReportId) handleIncomingNewReport(data[0]);
     }
     if (isDapurOrSecurityRole()) {
-      await loadAllData();
+      await loadAllData(true);
     }
   }, 6000);
 }
@@ -4411,6 +4453,7 @@ window.addEventListener('DOMContentLoaded', async () => {
       if (profile && profile.is_active !== false) {
         currentUser = profile;
         localStorage.setItem('ck_user', JSON.stringify(profile));
+        localStorage.setItem('ck_session_ts', String(Date.now()));
         document.documentElement.classList.add('has-session');
         await enterApp();
         return;
@@ -4767,75 +4810,83 @@ function switchTab(tab, skipHistory = false) {
   }
 }
 
-function hydrateFromLocalCache() {
+let isLoadingAllData = false;
+let pendingLoadAllData = false;
+let pendingLightOnlyFlag = false;
+
+async function loadAllData(lightOnly = false) {
+  if (isLoadingAllData) {
+    pendingLoadAllData = true;
+    pendingLightOnlyFlag = pendingLightOnlyFlag && lightOnly;
+    return;
+  }
+  isLoadingAllData = true;
   try {
-    const cachedUnits = JSON.parse(localStorage.getItem('ck_units') || '[]');
-    const cachedItems = JSON.parse(localStorage.getItem('ck_items') || '[]');
-    const cachedInspections = JSON.parse(localStorage.getItem('ck_inspections') || '[]');
-    const cachedUsers = JSON.parse(localStorage.getItem('ck_users') || '[]');
-
-    if (Array.isArray(cachedUnits) && cachedUnits.length > 0 && unitsData.length === 0) unitsData = cachedUnits;
-    if (Array.isArray(cachedItems) && cachedItems.length > 0 && itemsData.length === 0) itemsData = cachedItems;
-    if (Array.isArray(cachedInspections) && cachedInspections.length > 0 && inspectionsData.length === 0) inspectionsData = cachedInspections;
-    if (Array.isArray(cachedUsers) && cachedUsers.length > 0 && usersData.length === 0) usersData = cachedUsers;
-  } catch (e) {}
-}
-
-function withQueryTimeout(promise, ms = 10000) {
-  return Promise.race([
-    promise,
-    new Promise((resolve) => setTimeout(() => resolve({ data: null, error: { message: 'Timeout' } }), ms))
-  ]);
-}
-
-async function loadAllData() {
-  // 1. Tampilkan cache lokal lebih dulu agar layar tidak stuck di "Memuat data kamar..."
-  hydrateFromLocalCache();
-  syncApprovalConfigFromItems();
-  rebuildShiftsFromItems();
-  renderAll();
-
-  if (!navigator.onLine) return;
-
-  try {
-    const [uRes, iRes, rRes, usrRes] = await Promise.all([
-      withQueryTimeout(db.from('master_units').select('*').order('unit_code')),
-      withQueryTimeout(db.from('master_items').select('*').order('category')),
-      withQueryTimeout(db.from('room_inspections').select('*').order('created_at', { ascending: false }).limit(200)),
-      withQueryTimeout(db.from('app_users').select('id, username, full_name, role, is_active').eq('is_active', true).order('full_name'))
-    ]);
-
-    if (Array.isArray(uRes?.data)) {
-      unitsData = uRes.data;
-      localStorage.setItem('ck_units', JSON.stringify(unitsData));
+    if (!navigator.onLine) {
+      unitsData = JSON.parse(localStorage.getItem('ck_units') || '[]');
+      itemsData = JSON.parse(localStorage.getItem('ck_items') || '[]');
+      inspectionsData = JSON.parse(localStorage.getItem('ck_inspections') || '[]');
+      usersData = JSON.parse(localStorage.getItem('ck_users') || '[]');
+      syncApprovalConfigFromItems();
+      rebuildShiftsFromItems();
+      updateNetworkStatus();
+      renderAll();
+      return;
     }
-    if (Array.isArray(iRes?.data)) {
+
+    if (lightOnly) {
+      const uRes = await db.from('master_units').select('*').order('unit_code');
+      if (uRes.data) {
+        unitsData = uRes.data;
+        localStorage.setItem('ck_units', JSON.stringify(unitsData));
+      }
+      renderAll();
+      return;
+    }
+
+    const [uRes, iRes, rRes, usrRes] = await Promise.all([
+      db.from('master_units').select('*').order('unit_code'),
+      db.from('master_items').select('*').order('category'),
+      db.from('room_inspections').select('*').order('created_at', { ascending: false }).limit(60),
+      db.from('app_users').select('id, username, full_name, role, is_active').eq('is_active', true).order('full_name')
+    ]);
+    if (uRes.data) { unitsData = uRes.data; localStorage.setItem('ck_units', JSON.stringify(unitsData)); }
+    if (iRes.data) {
       itemsData = iRes.data;
       if (isManagerRole()) {
-        await ensureDefaultShiftsInDb().catch(() => {});
-        await ensureDefaultChecklistItemsInDb().catch(() => {});
-        await ensureDefaultRepairMasterInDb().catch(() => {});
+        await ensureDefaultShiftsInDb();
+        await ensureDefaultChecklistItemsInDb();
+        await ensureDefaultRepairMasterInDb();
       }
       localStorage.setItem('ck_items', JSON.stringify(itemsData));
     }
-    if (Array.isArray(rRes?.data)) {
+    if (rRes.data) {
       inspectionsData = rRes.data;
       localStorage.setItem('ck_inspections', JSON.stringify(inspectionsData));
-      if (inspectionsData[0] && !lastKnownReportId) {
-        lastKnownReportId = inspectionsData[0].id;
-        localStorage.setItem('ck_last_seen_id', inspectionsData[0].id);
+      if (inspectionsData[0] && !lastKnownReportId) { lastKnownReportId = inspectionsData[0].id; localStorage.setItem('ck_last_seen_id', inspectionsData[0].id); }
+    }
+    if (usrRes.data) { usersData = usrRes.data; localStorage.setItem('ck_users', JSON.stringify(usersData)); }
+    const firstError = uRes.error || iRes.error || rRes.error || usrRes.error;
+    const pill = document.getElementById('network-status');
+    if (pill) {
+      if (firstError) {
+        pill.textContent = 'GAGAL MUAT DATA';
+        pill.className = 'text-[10px] font-bold px-2.5 py-1 rounded-full bg-rose-50 text-rose-700 border border-rose-200 whitespace-nowrap';
+      } else {
+        updateNetworkStatus();
       }
     }
-    if (Array.isArray(usrRes?.data)) {
-      usersData = usrRes.data;
-      localStorage.setItem('ck_users', JSON.stringify(usersData));
-    }
-  } catch (err) {
-    console.error('Gagal memuat data dari server:', err);
-  } finally {
     syncApprovalConfigFromItems();
     rebuildShiftsFromItems();
     renderAll();
+  } finally {
+    isLoadingAllData = false;
+    if (pendingLoadAllData) {
+      const nextLight = pendingLightOnlyFlag;
+      pendingLoadAllData = false;
+      pendingLightOnlyFlag = false;
+      setTimeout(() => { loadAllData(nextLight); }, 350);
+    }
   }
 }
 
@@ -4864,7 +4915,7 @@ function renderAll() {
 
 // ==================== DASHBOARD & BOARD KHUSUS DAPUR / SECURITY ====================
 function renderDashboard() {
-  const grid = document.getElementById('room-grid');
+  const grid = document.getElementById('dashboard-unit-grid') || document.getElementById('room-grid');
   if (!grid) return;
 
   // Render papan khusus untuk Dapur & Security dan hentikan render grid kamar umum
@@ -4898,15 +4949,19 @@ function renderDashboard() {
   if (statTotalEl) statTotalEl.textContent = unitsData.length;
   if (statSiapEl) statSiapEl.textContent = counts.siap;
   if (statPendingEl) statPendingEl.textContent = counts.pending_approval;
-  if (statKotorEl) statKotorEl.textContent = counts.perlu_perbaikan + counts.dibersihkan + counts.kosong + counts.maintenance;
+  if (statKotorEl) statKotorEl.textContent = counts.perlu_perbaikan + counts.dibersihkan + counts.kosong;
+  const statMaintEl = document.getElementById('stat-maint');
+  if (statMaintEl) statMaintEl.textContent = counts.maintenance;
 
   const nurseAlertBox = document.getElementById('nurse-pending-alert-box');
   if (nurseAlertBox) {
     const pendingUnits = unitsData.filter(u => getEffectiveUnitStatus(u) === 'pending_approval');
     if (isNurse && pendingUnits.length > 0) {
       nurseAlertBox.classList.remove('hidden');
-      document.getElementById('nurse-pending-title').textContent = `${pendingUnits.length} Kamar Menunggu Approve Perawat`;
-      document.getElementById('nurse-pending-desc').textContent = pendingUnits.map(u => u.unit_name).join(', ') + ' sudah selesai dicek petugas dan menunggu tinjauan form perawat.';
+      const nurseTitleEl = document.getElementById('nurse-pending-title');
+      const nurseDescEl = document.getElementById('nurse-pending-desc');
+      if (nurseTitleEl) nurseTitleEl.textContent = `${pendingUnits.length} Kamar Menunggu Approve Perawat`;
+      if (nurseDescEl) nurseDescEl.textContent = pendingUnits.map(u => u.unit_name).join(', ') + ' sudah selesai dicek petugas dan menunggu tinjauan form perawat.';
     } else {
       nurseAlertBox.classList.add('hidden');
     }
@@ -5447,36 +5502,58 @@ function shareHistoryWaById(reportId) {
 
 function openWaShareModal(reportData) {
   activeWaPayload = reportData;
-  document.getElementById('wa-preview-text').value = buildWaMessage(reportData, true, true);
-  const photoRow = document.getElementById('wa-photo-share-row');
-  if (reportData.photo_room_url || reportData.photo_toilet_url) photoRow.classList.remove('hidden');
-  else photoRow.classList.add('hidden');
+  refreshWaPreview();
   openModalWithHistory('modal-wa-share');
 }
 
-function sendWaTextOnly() {
-  const text = document.getElementById('wa-preview-text').value;
-  window.open(`https://wa.me/?text=${encodeURIComponent(text)}`, '_blank');
+function refreshWaPreview() {
+  const ta = document.getElementById('wa-message-preview');
+  if (!ta || !activeWaPayload) return;
+  const includeChecklist = document.getElementById('wa-include-checklist')?.checked !== false;
+  const includeLink = document.getElementById('wa-include-link')?.checked !== false;
+  ta.value = buildWaMessage(activeWaPayload, includeChecklist, includeLink);
+}
+
+function waTargetNumber() {
+  return (document.getElementById('wa-target-phone')?.value || '').replace(/[^0-9]/g, '');
+}
+
+function executeWhatsAppSend(withPhotos) {
+  if (!activeWaPayload) return;
+  refreshWaPreview();
+  const text = document.getElementById('wa-message-preview')?.value || buildWaMessage(activeWaPayload, true, true);
+  if (withPhotos && navigator.canShare) {
+    const files = [];
+    const dataUrlToFile = (dataUrl, filename) => {
+      const arr = String(dataUrl).split(',');
+      if (!arr[1]) return null;
+      const mime = (arr[0].match(/:(.*?);/) || [])[1] || 'image/jpeg';
+      const bstr = atob(arr[1]);
+      const u8 = new Uint8Array(bstr.length);
+      for (let i = 0; i < bstr.length; i++) u8[i] = bstr.charCodeAt(i);
+      return new File([u8], filename, { type: mime });
+    };
+    if (activeWaPayload.photo_room_url) files.push(dataUrlToFile(activeWaPayload.photo_room_url, 'Foto_1.jpg'));
+    if (activeWaPayload.photo_toilet_url) files.push(dataUrlToFile(activeWaPayload.photo_toilet_url, 'Foto_2.jpg'));
+    const usable = files.filter(Boolean);
+    if (usable.length && navigator.canShare({ files: usable })) {
+      navigator.share({ files: usable, text }).catch(() => {});
+      closeActiveModal('modal-wa-share');
+      return;
+    }
+  }
+  const num = waTargetNumber();
+  window.open(`https://wa.me/${num ? `${num}?text=` : '?text='}${encodeURIComponent(text)}`, '_blank');
   closeActiveModal('modal-wa-share');
 }
 
-async function sendWaWithPhotos() {
-  if (!activeWaPayload) return;
-  const text = document.getElementById('wa-preview-text').value;
-  const files = [];
-  const dataUrlToFile = (dataUrl, filename) => {
-    const arr = dataUrl.split(','); const mime = arr[0].match(/:(.*?);/)[1];
-    const bstr = atob(arr[1]); let n = bstr.length; const u8arr = new Uint8Array(n);
-    while (n--) u8arr[n] = bstr.charCodeAt(n);
-    return new File([u8arr], filename, { type: mime });
-  };
-  if (activeWaPayload.photo_room_url) files.push(dataUrlToFile(activeWaPayload.photo_room_url, 'Foto_1.jpg'));
-  if (activeWaPayload.photo_toilet_url) files.push(dataUrlToFile(activeWaPayload.photo_toilet_url, 'Foto_2.jpg'));
-  if (navigator.canShare && navigator.canShare({ files })) {
-    try { await navigator.share({ files, title: `Laporan ${activeWaPayload.unit_name}`, text }); closeActiveModal('modal-wa-share'); return; } catch (e) {}
-  }
-  sendWaTextOnly();
+function previewFullReportFromModal() {
+  if (activeWaPayload && activeWaPayload.id) openReportFullView(activeWaPayload.id);
 }
+
+// Alias kompatibilitas fungsi lama
+function sendWaTextOnly() { executeWhatsAppSend(false); }
+async function sendWaWithPhotos() { executeWhatsAppSend(true); }
 
 async function processInspectionSubmit(alsoSendWa = false) {
   if (isDapurOrSecurityRole()) return;
@@ -5485,6 +5562,9 @@ async function processInspectionSubmit(alsoSendWa = false) {
   if (!unit) return alert('Pilih unit kamar terlebih dahulu!');
 
   const chks = Array.from(document.querySelectorAll('.inspect-chk'));
+  if (!chks.length) {
+    return alert('Daftar ceklis kamar belum termuat. Silakan muat ulang halaman.');
+  }
   const checklistData = chks.map(c => ({ item: c.dataset.name, checked: c.checked, critical: c.dataset.critical === 'true' }));
   const checkedCount = checklistData.filter(c => c.checked).length;
   const score = checklistData.length ? Math.round((checkedCount / checklistData.length) * 100) : 100;
@@ -5702,6 +5782,7 @@ function renderAnalytics() {
   if (isDapurOrSecurityRole()) return;
   const ctx = document.getElementById('chart-status');
   if (!ctx) return;
+  if (typeof Chart === 'undefined') return;
   let counts = { siap: 0, pending_approval: 0, perlu_perbaikan: 0, dibersihkan: 0, kosong: 0, maintenance: 0 };
   unitsData.forEach(u => {
     const eff = getEffectiveUnitStatus(u);
@@ -6214,7 +6295,8 @@ function editUnit(id) {
   document.getElementById('unit-code').value = u.unit_code;
   document.getElementById('unit-name').value = u.unit_name;
   document.getElementById('unit-floor').value = u.floor || '';
-  document.getElementById('unit-class').value = u.room_class || '';
+  const classEl = document.getElementById('unit-class');
+  if (classEl) classEl.value = u.room_class || '';
   document.getElementById('btn-save-unit').textContent = 'Perbarui Unit';
 }
 
@@ -6229,7 +6311,7 @@ document.getElementById('form-add-unit').addEventListener('submit', async (e) =>
   e.preventDefault();
   if (!requireManagerAction('menyimpan unit kamar')) return;
   const id = document.getElementById('edit-unit-id').value;
-  const payload = { unit_code: document.getElementById('unit-code').value.trim(), unit_name: document.getElementById('unit-name').value.trim(), floor: document.getElementById('unit-floor').value.trim(), room_class: document.getElementById('unit-class').value.trim() };
+  const payload = { unit_code: document.getElementById('unit-code').value.trim(), unit_name: document.getElementById('unit-name').value.trim(), floor: document.getElementById('unit-floor').value.trim(), room_class: (document.getElementById('unit-class')?.value || '').trim() };
   if (id) await db.from('master_units').update(payload).eq('id', id);
   else await db.from('master_units').insert([payload]);
   e.target.reset(); document.getElementById('edit-unit-id').value = ''; document.getElementById('btn-save-unit').textContent = '+ Simpan Unit';
@@ -6356,7 +6438,7 @@ function populateRepairCategoryDropdowns() {
 }
 
 function renderMasterDamageCategories() {
-  const list = document.getElementById('master-damage-category-list');
+  const list = document.getElementById('master-damage-cat-list');
   if (!list) return;
   const cats = getDamageCategoryList();
   if (cats.length === 0) {
@@ -6377,10 +6459,12 @@ function editDamageCategory(id) {
   if (!requireManagerAction('mengubah kategori kerusakan')) return;
   const item = itemsData.find(x => String(x.id) === String(id));
   if (!item) return;
-  document.getElementById('edit-damage-cat-id').value = item.id;
-  document.getElementById('damage-cat-name').value = item.item_name;
-  document.getElementById('btn-save-damage-cat').textContent = 'Perbarui Kategori';
-  document.getElementById('damage-cat-name').focus();
+  const editIdEl = document.getElementById('edit-damage-cat-id');
+  const nameEl = document.getElementById('damage-cat-name');
+  const btnEl = document.getElementById('btn-save-damage-cat');
+  if (editIdEl) editIdEl.value = item.id;
+  if (nameEl) { nameEl.value = item.item_name; nameEl.focus(); }
+  if (btnEl) btnEl.textContent = 'Perbarui Kategori';
 }
 
 async function deleteDamageCategory(id) {
@@ -6389,23 +6473,25 @@ async function deleteDamageCategory(id) {
   await loadAllData();
 }
 
-document.getElementById('form-add-damage-category')?.addEventListener('submit', async (e) => {
+document.getElementById('form-add-damage-cat')?.addEventListener('submit', async (e) => {
   e.preventDefault();
   if (!requireManagerAction('menyimpan kategori kerusakan')) return;
   const editId = document.getElementById('edit-damage-cat-id')?.value || '';
-  const name = document.getElementById('damage-cat-name').value.trim();
+  const name = (document.getElementById('damage-cat-name')?.value || '').trim();
   if (!name) return;
   const payload = { item_name: name, category: DAMAGE_CATEGORY_KEY, is_critical: false };
   if (editId) await db.from('master_items').update(payload).eq('id', editId);
   else await db.from('master_items').insert([payload]);
   e.target.reset();
-  document.getElementById('edit-damage-cat-id').value = '';
-  document.getElementById('btn-save-damage-cat').textContent = '+ Tambah Kategori';
+  const editIdEl2 = document.getElementById('edit-damage-cat-id');
+  const btnEl2 = document.getElementById('btn-save-damage-cat');
+  if (editIdEl2) editIdEl2.value = '';
+  if (btnEl2) btnEl2.textContent = '+ Tambah Kategori';
   await loadAllData();
 });
 
 function renderMasterFixChecklist() {
-  const list = document.getElementById('master-fix-checklist-list');
+  const list = document.getElementById('master-fix-cat-list');
   if (!list) return;
   const items = getFixChecklistList();
   if (items.length === 0) {
@@ -6426,10 +6512,12 @@ function editFixChecklistItem(id) {
   if (!requireManagerAction('mengubah item ceklis perbaikan')) return;
   const item = itemsData.find(x => String(x.id) === String(id));
   if (!item) return;
-  document.getElementById('edit-fix-chk-id').value = item.id;
-  document.getElementById('fix-chk-name').value = item.item_name;
-  document.getElementById('btn-save-fix-chk').textContent = 'Perbarui Ceklis';
-  document.getElementById('fix-chk-name').focus();
+  const editIdEl = document.getElementById('edit-fix-cat-id');
+  const nameEl = document.getElementById('fix-cat-name');
+  const btnEl = document.getElementById('btn-save-fix-cat');
+  if (editIdEl) editIdEl.value = item.id;
+  if (nameEl) { nameEl.value = item.item_name; nameEl.focus(); }
+  if (btnEl) btnEl.textContent = 'Perbarui Ceklis';
 }
 
 async function deleteFixChecklistItem(id) {
@@ -6438,18 +6526,20 @@ async function deleteFixChecklistItem(id) {
   await loadAllData();
 }
 
-document.getElementById('form-add-fix-checklist')?.addEventListener('submit', async (e) => {
+document.getElementById('form-add-fix-cat')?.addEventListener('submit', async (e) => {
   e.preventDefault();
   if (!requireManagerAction('menyimpan item ceklis perbaikan')) return;
-  const editId = document.getElementById('edit-fix-chk-id')?.value || '';
-  const name = document.getElementById('fix-chk-name').value.trim();
+  const editId = document.getElementById('edit-fix-cat-id')?.value || '';
+  const name = (document.getElementById('fix-cat-name')?.value || '').trim();
   if (!name) return;
   const payload = { item_name: name, category: FIX_CHECKLIST_KEY, is_critical: true };
   if (editId) await db.from('master_items').update(payload).eq('id', editId);
   else await db.from('master_items').insert([payload]);
   e.target.reset();
-  document.getElementById('edit-fix-chk-id').value = '';
-  document.getElementById('btn-save-fix-chk').textContent = '+ Tambah Item Ceklis';
+  const editIdEl2 = document.getElementById('edit-fix-cat-id');
+  const btnEl2 = document.getElementById('btn-save-fix-cat');
+  if (editIdEl2) editIdEl2.value = '';
+  if (btnEl2) btnEl2.textContent = '+ Tambah Item Ceklis';
   await loadAllData();
 });
 
@@ -6562,16 +6652,34 @@ function closeQrScanner() {
 function openQrPrintModal(code, name) {
   if (isDapurOrSecurityRole()) return;
   activeQrMeta = { code, name };
-  document.getElementById('qr-print-title').textContent = name;
-  document.getElementById('qr-print-subtitle').textContent = `Kode Unit: ${code}`;
-  const canvasWrap = document.getElementById('qr-canvas-wrap');
-  canvasWrap.innerHTML = '';
-  new QRCode(canvasWrap, { text: `${window.location.origin}${window.location.pathname}?unit=${code}`, width: 170, height: 170, colorDark: '#0f172a', colorLight: '#ffffff', correctLevel: QRCode.CorrectLevel.H });
+  const titleEl = document.getElementById('qr-print-title');
+  if (titleEl) titleEl.textContent = name;
+  const codeEl = document.getElementById('qr-print-code');
+  if (codeEl) codeEl.textContent = `Kode Unit: ${code}`;
+  const box = document.getElementById('qr-code-box');
+  if (box) {
+    box.innerHTML = '';
+    if (typeof QRCode !== 'undefined') {
+      new QRCode(box, { text: `${window.location.origin}${window.location.pathname}?unit=${code}`, width: 170, height: 170, colorDark: '#0f172a', colorLight: '#ffffff', correctLevel: QRCode.CorrectLevel.H });
+    }
+  }
   openModalWithHistory('modal-qr-print');
 }
 
+function downloadQrImage() {
+  const canvas = document.querySelector('#qr-code-box canvas');
+  if (!canvas) return alert('QR belum tersedia.');
+  const a = document.createElement('a');
+  a.href = canvas.toDataURL('image/png');
+  a.download = `QR_${String(activeQrMeta?.code || 'unit').replace(/[^a-zA-Z0-9_-]/g, '_')}.png`;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+}
+
 function printQrSticker() {
-  const area = document.getElementById('qr-printable-area').innerHTML;
+  const area = document.getElementById('qr-printable-area');
+  if (!area) return downloadQrImage();
   const win = window.open('', '_blank');
   win.document.write(`<html><head><title>Cetak QR ${escapeHtml(activeQrMeta.code)}</title><script src="https://cdn.tailwindcss.com"><\/script></head><body class="flex items-center justify-center min-h-screen">${area}<script>setTimeout(()=>{window.print();window.close();},400);<\/script></body></html>`);
   win.document.close();
@@ -6584,6 +6692,40 @@ if ('serviceWorker' in navigator) {
       ensurePushSubscription(false);
     }).catch(() => {});
   });
+}
+
+// ==================== KOMPATIBILITAS TOMBOL FORM PETUGAS (V9.5) ====================
+function clearSinglePhoto(type) {
+  watermarkedPhotos[type] = null;
+  updatePhotoBoxUI(type, null);
+}
+
+function handleInspectUnitChange() {
+  const unitId = document.getElementById('inspect-unit')?.value;
+  if (!unitId) return;
+  const latest = getLatestInspectionForUnit(unitId, '');
+  watermarkedPhotos.room = latest?.photo_room_url || null;
+  watermarkedPhotos.toilet = latest?.photo_toilet_url || null;
+  updatePhotoBoxUI('room', watermarkedPhotos.room);
+  updatePhotoBoxUI('toilet', watermarkedPhotos.toilet);
+  renderInspectChecklistOnly();
+}
+
+function togglePrefillChecklistDetail() {
+  document.getElementById('prefill-checklist-summary-box')?.classList.toggle('hidden');
+}
+
+async function confirmRoomCleanedToNurse() {
+  const chks = Array.from(document.querySelectorAll('.inspect-chk'));
+  const missingCritical = chks.filter(c => c.dataset.critical === 'true' && !c.checked);
+  if (missingCritical.length > 0) {
+    return alert(`Masih ada ${missingCritical.length} item wajib yang belum dicentang (${missingCritical[0].dataset.name}). Silakan lengkapi ceklis kebersihan terlebih dahulu.`);
+  }
+  await processInspectionSubmit(false);
+}
+
+async function saveAndSendWhatsApp() {
+  await processInspectionSubmit(true);
 }
 
 // ==================== PENCATATAN JADWAL MAKAN (DAPUR) ====================
@@ -6724,7 +6866,7 @@ function renderDapurAndSecurityBoards() {
         ` : `
           <div class="space-y-2.5">
             ${occupied.map(u => {
-              const masukVal = u.pasien_masuk_jam ? new Date(u.pasien_masuk_jam).toISOString().slice(0, 16) : '';
+              const masukVal = toLocalDateTimeInputValue(u.pasien_masuk_jam);
               const masukDisplay = u.pasien_masuk_jam
                 ? new Date(u.pasien_masuk_jam).toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit' }) + ' WIB'
                 : 'Belum dicatat';
