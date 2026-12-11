@@ -4,7 +4,7 @@
 // Pengaturan Hak Akses Role, Sakelar Approval Ganda, & 5 Lapisan Keamanan
 // ============================================================================
 
-const APP_VERSION = '9.0';
+const APP_VERSION = '9.2';
 const SUPABASE_URL = 'https://ymxpxrrjxnujygabrhsg.supabase.co';
 const SUPABASE_ANON_KEY = 'sb_publishable_AXcmTZqRh9W-Qs0yoEcUdQ_bxLpar50';
 const AUTH_EMAIL_DOMAIN = '@ssmedika.local';
@@ -36,6 +36,25 @@ const db = window.supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY, {
     }
   } catch (e) {}
 })();
+
+// ==================== PWA: REGISTRASI SERVICE WORKER & PROMPT INSTALASI ====================
+if ('serviceWorker' in navigator) {
+  window.addEventListener('load', () => {
+    navigator.serviceWorker.register('./sw.js').catch((e) => console.warn('Registrasi Service Worker gagal:', e));
+  });
+}
+window.addEventListener('beforeinstallprompt', (e) => {
+  e.preventDefault();
+  deferredInstallPrompt = e;
+  document.getElementById('btn-install-login')?.classList.remove('hidden');
+  document.getElementById('btn-install-modal')?.classList.remove('hidden');
+});
+window.addEventListener('appinstalled', () => {
+  deferredInstallPrompt = null;
+  document.getElementById('btn-install-login')?.classList.add('hidden');
+  document.getElementById('btn-install-modal')?.classList.add('hidden');
+  try { localStorage.setItem('ck_pwa_installed', 'true'); } catch (e) {}
+});
 
 function escapeHtml(str) {
   return String(str ?? '')
@@ -425,7 +444,49 @@ if ('speechSynthesis' in window) {
   window.speechSynthesis.onvoiceschanged = loadIndonesianVoice;
 }
 
+function getTtsEnabled() {
+  try { return localStorage.getItem('ck_tts_enabled') !== 'false'; } catch (e) { return true; }
+}
+function getChimeEnabled() {
+  try { return localStorage.getItem('ck_chime_enabled') !== 'false'; } catch (e) { return true; }
+}
+function getTtsRate() {
+  try {
+    const v = parseFloat(localStorage.getItem('ck_tts_rate') || '1');
+    return isNaN(v) ? 1 : Math.min(1.2, Math.max(0.7, v));
+  } catch (e) { return 1; }
+}
+
+function saveNotificationSettings() {
+  try {
+    const tts = document.getElementById('setting-tts-enabled');
+    const chime = document.getElementById('setting-chime-enabled');
+    const rate = document.getElementById('setting-tts-rate');
+    if (tts) localStorage.setItem('ck_tts_enabled', tts.checked ? 'true' : 'false');
+    if (chime) localStorage.setItem('ck_chime_enabled', chime.checked ? 'true' : 'false');
+    if (rate) localStorage.setItem('ck_tts_rate', String(parseFloat(rate.value)));
+  } catch (e) {}
+  updateTtsRateLabel();
+}
+function updateTtsRateLabel() {
+  const rate = document.getElementById('setting-tts-rate');
+  const lbl = document.getElementById('tts-rate-label');
+  if (rate && lbl) lbl.textContent = Number(rate.value).toFixed(2) + '×';
+}
+function initNotificationSettingsUI() {
+  try {
+    const tts = document.getElementById('setting-tts-enabled');
+    const chime = document.getElementById('setting-chime-enabled');
+    const rate = document.getElementById('setting-tts-rate');
+    if (tts) tts.checked = getTtsEnabled();
+    if (chime) chime.checked = getChimeEnabled();
+    if (rate) rate.value = String(getTtsRate());
+  } catch (e) {}
+  updateTtsRateLabel();
+}
+
 function speakIndonesianAlert(text) {
+  if (!getTtsEnabled()) return;
   if (!text || !('speechSynthesis' in window)) return;
   try {
     const synth = window.speechSynthesis;
@@ -436,7 +497,7 @@ function speakIndonesianAlert(text) {
     const utter = new SpeechSynthesisUtterance(String(text));
     utter.lang = 'id-ID';
     if (voice) utter.voice = voice;
-    utter.rate = 0.92;
+    utter.rate = getTtsRate();
     utter.pitch = 1.02;
     utter.volume = 1.0;
 
@@ -490,6 +551,7 @@ if ('serviceWorker' in navigator) {
 }
 
 function playNotificationChime(long = true) {
+  if (!getChimeEnabled()) return;
   try {
     const AudioCtx = window.AudioContext || window.webkitAudioContext;
     if (!AudioCtx) return;
@@ -2141,6 +2203,72 @@ function renderDashboard() {
     const canDapur = hasRolePermission('act_info_dapur');
     const canApprove = hasRolePermission('act_approve_kamar') && ['pending_approval', 'pending_approval_mgmt', 'proses_disiapkan'].includes(eff);
 
+    // Tanpa permintaan aktif: cukup tombol Siapkan Kamar. Setelah permintaan dibuat, tombol lain muncul.
+    const locked = isSiapkanLockedForUnit(u.id);
+    const busyStatuses = ['proses_disiapkan', 'pending_approval', 'pending_approval_mgmt', 'siap'];
+    const hasActiveRequest = locked || busyStatuses.includes(eff);
+    const needsRepair = ['perlu_perbaikan', 'maintenance'].includes(eff);
+
+    const busyCaptionMap = {
+      proses_disiapkan: ['loader-pinwheel', 'Sedang dalam persiapan kamar', 'text-sky-700'],
+      pending_approval: ['hourglass', 'Menunggu approve Perawat', 'text-indigo-700'],
+      pending_approval_mgmt: ['hourglass', 'Menunggu approve Manajemen', 'text-teal-700'],
+      siap: ['check-circle-2', 'Kamar siap / terisi pasien', 'text-emerald-700']
+    };
+    const busyCaption = busyCaptionMap[eff] || ['info', 'Kamar sedang diproses', 'text-slate-600'];
+
+    const btnSiapkan = `
+            <button type="button" onclick="openNurseActionModal('${safeId}', '${safeUnitName}', 'siapkan')"
+              class="nurse-btn py-2 px-2 bg-sky-600 hover:bg-sky-700 text-white shadow-sm rounded-xl text-[10.5px] font-extrabold flex items-center justify-center gap-1">
+              <i data-lucide="bed-double" class="w-3.5 h-3.5"></i>
+              <span>Siapkan Kamar</span>
+            </button>`;
+    const btnBatalkan = (canSiapkan && locked && eff !== 'siap') ? `
+            <button type="button" onclick="cancelRoomPreparation('${safeId}', '${safeUnitName}')"
+              class="nurse-btn py-2 px-2 bg-rose-600 hover:bg-rose-700 text-white rounded-xl text-[10.5px] font-extrabold flex items-center justify-center gap-1 shadow-sm">
+              <i data-lucide="x-circle" class="w-3.5 h-3.5"></i>
+              <span>Batalkan Kamar</span>
+            </button>` : '';
+    const btnPulang = (canPulang && hasActiveRequest) ? `
+            <button type="button" onclick="sendNurseRoomAction('${safeId}', '${safeUnitName}', 'pulang')"
+              class="nurse-btn py-2 px-2 bg-orange-600 hover:bg-orange-700 text-white rounded-xl text-[10.5px] font-extrabold flex items-center justify-center gap-1 shadow-sm">
+              <i data-lucide="door-open" class="w-3.5 h-3.5"></i>
+              <span>Pasien Pulang</span>
+            </button>` : '';
+    const btnDapur = (canDapur && hasActiveRequest) ? `
+            <button type="button" onclick="openDapurInfoModal('${safeId}', '${safeUnitName}')"
+              class="nurse-btn py-2 px-2 bg-amber-500 hover:bg-amber-600 text-white rounded-xl text-[10.5px] font-extrabold flex items-center justify-center gap-1 shadow-sm">
+              <i data-lucide="utensils" class="w-3.5 h-3.5"></i>
+              <span>Info Dapur</span>
+            </button>` : '';
+    const btnTeknisi = (canTeknisi && (hasActiveRequest || needsRepair)) ? `
+            <button type="button" onclick="openNurseActionModal('${safeId}', '${safeUnitName}', 'teknisi')"
+              class="nurse-btn py-2 px-2 bg-purple-600 hover:bg-purple-700 text-white rounded-xl text-[10.5px] font-extrabold flex items-center justify-center gap-1 shadow-sm">
+              <i data-lucide="wrench" class="w-3.5 h-3.5"></i>
+              <span>Panggil Teknisi</span>
+            </button>` : '';
+
+    let actionArea = '';
+    if (hasActiveRequest) {
+      const activeBtns = [btnBatalkan, btnPulang, btnDapur, btnTeknisi].filter(Boolean);
+      actionArea = `
+        <div class="pt-1.5 border-t border-slate-100 space-y-1.5">
+          <p class="dash-action-caption ${busyCaption[2]}">
+            <i data-lucide="${busyCaption[0]}" class="w-3 h-3"></i>
+            <span>${busyCaption[1]}</span>
+          </p>
+          ${activeBtns.length ? `<div class="grid grid-cols-2 gap-1.5">${activeBtns.join('')}</div>` : ''}
+        </div>`;
+    } else {
+      const cells = [];
+      if (canSiapkan) cells.push(btnSiapkan);
+      if (btnTeknisi) cells.push(btnTeknisi);
+      if (cells.length === 1) cells[0] = cells[0].replace('py-2 px-2', 'col-span-2 py-2.5 px-2');
+      actionArea = cells.length
+        ? `<div class="grid grid-cols-2 gap-1.5 pt-1.5 border-t border-slate-100">${cells.join('')}</div>`
+        : '';
+    }
+
     return `
       <div class="glass-card rounded-3xl p-4 shadow-sm border ${st.border} space-y-3 card-rise">
         <div class="flex items-start justify-between gap-2">
@@ -2166,48 +2294,7 @@ function renderDashboard() {
           </div>
         ` : ''}
 
-        <!-- Grid Tombol Operasional Perawat -->
-        <div class="grid grid-cols-2 gap-1.5 pt-1 border-t border-slate-100">
-          ${canSiapkan ? `
-            <button type="button" ${isSiapkanLocked ? 'disabled' : ''} onclick="openNurseActionModal('${safeId}', '${safeUnitName}', 'siapkan')"
-              class="nurse-btn py-2 px-2 ${isSiapkanLocked ? 'bg-slate-200 text-slate-500' : 'bg-sky-600 text-white shadow-sm'} rounded-xl text-[10.5px] font-extrabold flex items-center justify-center gap-1">
-              <i data-lucide="${isSiapkanLocked ? 'lock' : 'bed-double'}" class="w-3.5 h-3.5"></i>
-              <span>${isSiapkanLocked ? 'Kamar Disiapkan' : 'Siapkan Kamar'}</span>
-            </button>
-          ` : ''}
-
-          ${(canSiapkan && isSiapkanLocked) ? `
-            <button type="button" onclick="cancelRoomPreparation('${safeId}', '${safeUnitName}')"
-              class="nurse-btn py-2 px-2 bg-rose-600 hover:bg-rose-700 text-white rounded-xl text-[10.5px] font-extrabold flex items-center justify-center gap-1 shadow-sm">
-              <i data-lucide="x-circle" class="w-3.5 h-3.5"></i>
-              <span>Batalkan Kamar</span>
-            </button>
-          ` : ''}
-
-          ${canPulang ? `
-            <button type="button" onclick="sendNurseRoomAction('${safeId}', '${safeUnitName}', 'pulang')"
-              class="nurse-btn py-2 px-2 bg-orange-600 hover:bg-orange-700 text-white rounded-xl text-[10.5px] font-extrabold flex items-center justify-center gap-1 shadow-sm">
-              <i data-lucide="door-open" class="w-3.5 h-3.5"></i>
-              <span>Pasien Pulang</span>
-            </button>
-          ` : ''}
-
-          ${canDapur ? `
-            <button type="button" onclick="openDapurInfoModal('${safeId}', '${safeUnitName}')"
-              class="nurse-btn py-2 px-2 bg-amber-500 hover:bg-amber-600 text-white rounded-xl text-[10.5px] font-extrabold flex items-center justify-center gap-1 shadow-sm">
-              <i data-lucide="utensils" class="w-3.5 h-3.5"></i>
-              <span>Info Dapur</span>
-            </button>
-          ` : ''}
-
-          ${canTeknisi ? `
-            <button type="button" onclick="openNurseActionModal('${safeId}', '${safeUnitName}', 'teknisi')"
-              class="nurse-btn py-2 px-2 bg-purple-600 hover:bg-purple-700 text-white rounded-xl text-[10.5px] font-extrabold flex items-center justify-center gap-1 shadow-sm">
-              <i data-lucide="wrench" class="w-3.5 h-3.5"></i>
-              <span>Panggil Teknisi</span>
-            </button>
-          ` : ''}
-        </div>
+        ${actionArea}
       </div>
     `;
   }).join('');
@@ -2662,11 +2749,11 @@ function ensureRepairNavigationAndSection() {
     repairBtn.type = 'button';
     repairBtn.id = 'nav-item-repair';
     repairBtn.dataset.tab = 'repair';
-    repairBtn.className = 'nav-btn flex flex-col items-center justify-center py-2 px-1 rounded-xl text-slate-500 transition relative';
+    repairBtn.className = 'nav-btn flex flex-col items-center justify-center py-1.5 px-0.5 rounded-xl text-slate-500 transition relative';
     repairBtn.onclick = () => switchTab('repair');
     repairBtn.innerHTML = `
       <i data-lucide="wrench" class="w-4 h-4 mb-0.5"></i>
-      <span class="text-[10px] font-extrabold leading-tight">Perbaikan</span>
+      <span class="text-[9px] font-extrabold leading-tight">Perbaikan</span>
       <span id="repair-nav-badge" class="hidden absolute top-1 right-2 w-2 h-2 rounded-full bg-rose-500"></span>
     `;
     const analyticsBtn = Array.from(navGrid.querySelectorAll('.nav-btn')).find(b => b.dataset.tab === 'analytics');
@@ -3094,8 +3181,10 @@ function configureNavigationByRole() {
 
   if (navGrid) {
     navGrid.classList.remove('grid-cols-1', 'grid-cols-2', 'grid-cols-3', 'grid-cols-4', 'grid-cols-5', 'grid-cols-6', 'grid-cols-7');
-    const cols = Math.max(1, Math.min(7, visibleCount));
+    // Maksimal 4 kolom per baris agar nav tidak sesak di layar kecil; tombol sisanya turun ke baris berikutnya.
+    const cols = visibleCount <= 4 ? Math.max(1, visibleCount) : 4;
     navGrid.classList.add(`grid-cols-${cols}`);
+    document.body.classList.toggle('nav-rows-2', visibleCount > 4);
   }
 
   const inviteBox = document.getElementById('invite-box-about');
@@ -3281,6 +3370,7 @@ window.addEventListener('DOMContentLoaded', async () => {
     return;
   }
   updateNetworkStatus();
+  initNotificationSettingsUI();
   window.addEventListener('online', updateNetworkStatus);
   window.addEventListener('offline', updateNetworkStatus);
 
@@ -3717,6 +3807,136 @@ async function processRepairRequestSubmit(alsoWa = false) {
 }
 async function saveRepairRequestAndWa() { await processRepairRequestSubmit(true); }
 
+// ==================== MODAL EDIT DATA MASTER PENGATURAN ====================
+const MASTER_EDIT_META = {
+  user: { title: 'Edit Akun Pengguna' },
+  unit: { title: 'Edit Unit Kamar' },
+  shift: { title: 'Edit Shift Kerja' },
+  item: { title: 'Edit Item Checklist Kebersihan' },
+  techitem: { title: 'Edit Item Ceklis Teknisi' },
+  damagecat: { title: 'Edit Kategori Kerusakan Teknisi' },
+  fixcat: { title: 'Edit Ceklis Standar Hasil Perbaikan' }
+};
+
+function findMasterRecord(kind, id) {
+  switch (kind) {
+    case 'user': return usersData.find(u => String(u.id) === String(id));
+    case 'unit': return unitsData.find(u => String(u.id) === String(id));
+    case 'shift': return shiftsData.find(s => String(s.id) === String(id));
+    case 'item': return itemsData.find(i => String(i.id) === String(id) && !isSystemMetaCategory(i.category));
+    case 'techitem': return getTeknisiChecklistItems().find(i => String(i.id) === String(id));
+    case 'damagecat': return getDamageCategoryList().find(i => String(i.id) === String(id));
+    case 'fixcat': return getFixChecklistList().find(i => String(i.id) === String(id));
+  }
+  return null;
+}
+
+const masterEditInputCls = 'w-full px-3 py-2 rounded-xl bg-slate-50 border border-slate-200 text-xs font-bold outline-none focus:border-teal-400';
+function masterFieldRow(label, innerHtml) {
+  return `<label class="block"><span class="block text-[10.5px] font-extrabold text-slate-600 mb-1">${label}</span>${innerHtml}</label>`;
+}
+
+function openMasterEdit(kind, id) {
+  if (!isManagerRole()) return alert('Hanya Manajemen yang dapat mengubah data pengaturan.');
+  const rec = findMasterRecord(kind, id);
+  const editable = rec && rec.id && !String(rec.id).startsWith('def-') && !String(rec.id).startsWith('local') && rec.isLocal !== true;
+  if (!editable) return alert('Data bawaan sistem tidak dapat diubah langsung. Tambahkan entri baru bila ingin menyesuaikan.');
+
+  document.getElementById('master-edit-type').value = kind;
+  document.getElementById('master-edit-id').value = rec.id;
+  document.getElementById('master-edit-title').textContent = MASTER_EDIT_META[kind].title;
+  const fields = document.getElementById('master-edit-fields');
+  let html = '';
+
+  if (kind === 'user') {
+    html += masterFieldRow('Nama Lengkap', `<input id="me-fullname" class="${masterEditInputCls}" maxlength="60" value="${escapeHtml(rec.full_name || '')}" />`);
+    html += masterFieldRow('Username (tetap)', `<input id="me-username" class="${masterEditInputCls} bg-slate-100" maxlength="35" value="${escapeHtml(rec.username || '')}" disabled />`);
+    html += masterFieldRow('Role', `<select id="me-role" class="${masterEditInputCls}">${['petugas','teknisi','perawat','dapur','security','manajemen'].map(r => `<option value="${r}" ${r === rec.role ? 'selected' : ''}>${roleLabel(r)}</option>`).join('')}</select>`);
+    html += masterFieldRow('Password Baru (kosongkan jika tidak berubah)', `<input id="me-password" type="password" class="${masterEditInputCls}" maxlength="64" placeholder="••••••••" autocomplete="new-password" />`);
+  } else if (kind === 'unit') {
+    html += masterFieldRow('Kode Kamar', `<input id="me-code" class="${masterEditInputCls}" maxlength="20" value="${escapeHtml(rec.unit_code || '')}" />`);
+    html += masterFieldRow('Nama Kamar', `<input id="me-name" class="${masterEditInputCls}" maxlength="50" value="${escapeHtml(rec.unit_name || '')}" />`);
+    html += masterFieldRow('Lantai', `<input id="me-floor" class="${masterEditInputCls}" maxlength="25" value="${escapeHtml(rec.floor || '')}" />`);
+  } else if (kind === 'shift') {
+    html += masterFieldRow('Nama Shift', `<input id="me-name" class="${masterEditInputCls}" maxlength="40" value="${escapeHtml(rec.name || '')}" />`);
+    html += masterFieldRow('Jam Kerja', `<input id="me-hours" class="${masterEditInputCls}" maxlength="30" value="${escapeHtml(rec.hours || '')}" />`);
+  } else if (kind === 'item') {
+    const meta = parseItemCategoryMeta(rec.category);
+    html += masterFieldRow('Nama Item', `<input id="me-name" class="${masterEditInputCls}" maxlength="100" value="${escapeHtml(rec.item_name || '')}" />`);
+    html += masterFieldRow('Jenis Ceklis', `<select id="me-ctype" class="${masterEditInputCls}"><option value="rutin" ${meta.processType === 'rutin' ? 'selected' : ''}>Rutin / Standar</option><option value="pulang" ${meta.processType === 'pulang' ? 'selected' : ''}>Pasien Pulang</option></select>`);
+    html += masterFieldRow('Area', `<select id="me-area" class="${masterEditInputCls}">${['Kamar','Toilet','Linen','Sanitasi'].map(a => `<option ${meta.areaLabel === a ? 'selected' : ''}>${a}</option>`).join('')}</select>`);
+    html += `<label class="flex items-center gap-2 text-xs font-bold text-slate-700 pt-1"><input type="checkbox" id="me-critical" class="accent-teal-600" ${rec.is_critical ? 'checked' : ''} /> Wajib dicentang sebelum simpan</label>`;
+  } else if (kind === 'techitem') {
+    html += masterFieldRow('Item Ceklis Teknisi', `<input id="me-name" class="${masterEditInputCls}" maxlength="100" value="${escapeHtml(rec.item_name || '')}" />`);
+    html += `<label class="flex items-center gap-2 text-xs font-bold text-slate-700 pt-1"><input type="checkbox" id="me-critical" class="accent-purple-600" ${rec.is_critical ? 'checked' : ''} /> Wajib diperiksa teknisi</label>`;
+  } else if (kind === 'damagecat') {
+    html += masterFieldRow('Nama Kategori Kerusakan', `<input id="me-name" class="${masterEditInputCls}" maxlength="80" value="${escapeHtml(rec.name || rec.item_name || '')}" />`);
+  } else if (kind === 'fixcat') {
+    html += masterFieldRow('Item Verifikasi Hasil Perbaikan', `<input id="me-name" class="${masterEditInputCls}" maxlength="120" value="${escapeHtml(rec.name || rec.item_name || '')}" />`);
+  }
+
+  fields.innerHTML = html;
+  openModalWithHistory('modal-master-edit');
+}
+
+document.getElementById('form-master-edit')?.addEventListener('submit', async (e) => {
+  e.preventDefault();
+  if (!isManagerRole()) return alert('Hanya Manajemen yang dapat mengubah data pengaturan.');
+  const kind = document.getElementById('master-edit-type').value;
+  const id = document.getElementById('master-edit-id').value;
+  const rec = findMasterRecord(kind, id);
+  if (!rec) return alert('Data tidak ditemukan. Muat ulang data lalu coba lagi.');
+  try {
+    if (kind === 'user') {
+      const fullName = sanitizeInput(document.getElementById('me-fullname').value, 60);
+      const role = sanitizeInput(document.getElementById('me-role').value, 24).toLowerCase();
+      const password = String(document.getElementById('me-password').value || '').trim();
+      const payload = { p_action: 'update', p_username: rec.username, p_full_name: fullName, p_role: role };
+      if (password) payload.p_password = password;
+      const { error } = await db.rpc('admin_manage_user', payload);
+      if (error) return alert('Gagal memperbarui akun: ' + error.message);
+      await logAuditEvent('Edit Akun Pengguna', rec.username, `Role: ${roleLabel(role)}`);
+    } else if (kind === 'unit') {
+      const code = sanitizeInput(document.getElementById('me-code').value, 20);
+      const name = sanitizeInput(document.getElementById('me-name').value, 50);
+      const floor = sanitizeInput(document.getElementById('me-floor').value, 25);
+      const { error } = await db.from('master_units').update({ unit_code: code, unit_name: name, floor }).eq('id', id);
+      if (error) return alert('Gagal memperbarui unit kamar: ' + error.message);
+      await logAuditEvent('Edit Unit Kamar', name, `Kode ${code}`);
+    } else if (kind === 'shift') {
+      const name = sanitizeInput(document.getElementById('me-name').value, 40);
+      const hours = sanitizeInput(document.getElementById('me-hours').value, 30);
+      const { error } = await db.from('master_items').update({ item_name: `${name}||${hours}` }).eq('id', id);
+      if (error) return alert('Gagal memperbarui shift: ' + error.message);
+    } else if (kind === 'item') {
+      const name = sanitizeInput(document.getElementById('me-name').value, 100);
+      const cType = document.getElementById('me-ctype').value;
+      const area = document.getElementById('me-area').value;
+      const critical = document.getElementById('me-critical').checked;
+      const { error } = await db.from('master_items').update({ item_name: name, category: encodeItemCategoryMeta(cType, area), is_critical: critical }).eq('id', id);
+      if (error) return alert('Gagal memperbarui item kebersihan: ' + error.message);
+    } else if (kind === 'techitem') {
+      const name = sanitizeInput(document.getElementById('me-name').value, 100);
+      const critical = document.getElementById('me-critical').checked;
+      const { error } = await db.from('master_items').update({ item_name: name, category: TEKNISI_CHECKLIST_KEY, is_critical: critical }).eq('id', id);
+      if (error) return alert('Gagal memperbarui item teknisi: ' + error.message);
+    } else if (kind === 'damagecat') {
+      const name = sanitizeInput(document.getElementById('me-name').value, 80);
+      const { error } = await db.from('master_items').update({ item_name: name, category: DAMAGE_CATEGORY_KEY }).eq('id', id);
+      if (error) return alert('Gagal memperbarui kategori kerusakan: ' + error.message);
+    } else if (kind === 'fixcat') {
+      const name = sanitizeInput(document.getElementById('me-name').value, 120);
+      const { error } = await db.from('master_items').update({ item_name: name, category: FIX_CHECKLIST_KEY, is_critical: true }).eq('id', id);
+      if (error) return alert('Gagal memperbarui item hasil perbaikan: ' + error.message);
+    }
+    closeActiveModal('modal-master-edit');
+    await loadAllData();
+    alert('Data berhasil diperbarui.');
+  } catch (err) {
+    alert('Terjadi kesalahan: ' + (err?.message || err));
+  }
+});
+
 // ==================== CRUD PENGATURAN MANAJEMEN ====================
 document.getElementById('form-add-user')?.addEventListener('submit', async (e) => {
   e.preventDefault();
@@ -3745,13 +3965,20 @@ document.getElementById('form-add-user')?.addEventListener('submit', async (e) =
 function renderUsers() {
   const list = document.getElementById('master-user-list');
   if (!list) return;
+  if (!usersData.length) {
+    list.innerHTML = '<p class="py-2 text-center text-[10.5px] font-semibold text-slate-400">Belum ada akun terdaftar.</p>';
+    return;
+  }
   list.innerHTML = usersData.map(u => `
-    <div class="py-2.5 flex items-center justify-between gap-2">
-      <div>
-        <p class="text-xs font-extrabold text-slate-900">${escapeHtml(u.full_name)} <span class="text-[10px] font-bold text-slate-400">(@${escapeHtml(u.username)})</span></p>
-        <span class="text-[9.5px] font-extrabold px-2 py-0.5 rounded bg-indigo-50 text-indigo-700">${escapeHtml(roleLabel(u.role))}</span>
+    <div class="master-list-row">
+      <div class="min-w-0">
+        <p class="text-xs font-extrabold text-slate-900 truncate">${escapeHtml(u.full_name)} <span class="text-[10px] font-bold text-slate-400">(@${escapeHtml(u.username)})</span></p>
+        <span class="master-list-chip bg-indigo-50 text-indigo-700 mt-1">${escapeHtml(roleLabel(u.role))}</span>
       </div>
-      <span class="text-[10px] font-bold ${u.is_active !== false ? 'text-emerald-600' : 'text-rose-500'}">${u.is_active !== false ? 'Aktif' : 'Nonaktif'}</span>
+      <div class="shrink-0 flex items-center gap-1.5">
+        <span class="text-[10px] font-extrabold ${u.is_active !== false ? 'text-emerald-600' : 'text-rose-500'}">${u.is_active !== false ? '● Aktif' : '● Nonaktif'}</span>
+        <button type="button" onclick="openMasterEdit('user','${u.id}')" class="px-2 py-1 bg-white border border-indigo-200 text-indigo-600 rounded-lg text-[10px] font-extrabold hover:bg-indigo-50">✏ Edit</button>
+      </div>
     </div>
   `).join('');
 }
@@ -3768,16 +3995,36 @@ document.getElementById('form-add-unit')?.addEventListener('submit', async (e) =
   await loadAllData();
 });
 
+document.getElementById('form-add-shift')?.addEventListener('submit', async (e) => {
+  e.preventDefault();
+  if (!isManagerRole()) return;
+  const name = sanitizeInput(document.getElementById('shift-name').value, 40);
+  const hours = sanitizeInput(document.getElementById('shift-hours').value, 30);
+  await db.from('master_items').insert([{ item_name: `${name}||${hours}`, category: SHIFT_CATEGORY_KEY, is_critical: false }]);
+  await logAuditEvent('Tambah Shift Kerja', name, hours);
+  e.target.reset();
+  await loadAllData();
+});
+
 function renderMasterUnits() {
   const list = document.getElementById('master-unit-list');
   if (!list) return;
+  if (!unitsData.length) {
+    list.innerHTML = '<p class="py-2 text-center text-[10.5px] font-semibold text-slate-400">Belum ada unit kamar.</p>';
+    return;
+  }
   list.innerHTML = unitsData.map(u => `
-    <div class="py-2.5 flex items-center justify-between gap-2">
-      <div>
-        <p class="text-xs font-extrabold text-slate-900">${escapeHtml(u.unit_code)} - ${escapeHtml(u.unit_name)}</p>
-        <p class="text-[10.5px] text-slate-500">${escapeHtml(u.floor || '-')}</p>
+    <div class="master-list-row">
+      <div class="min-w-0">
+        <p class="text-xs font-extrabold text-slate-900 truncate">
+          <span class="master-list-chip bg-slate-200 text-slate-700 mr-1.5">${escapeHtml(u.unit_code)}</span>${escapeHtml(u.unit_name)}
+        </p>
+        <p class="text-[10.5px] text-slate-500 mt-1">Lantai: ${escapeHtml(u.floor || '-')}</p>
       </div>
-      <button type="button" onclick="openQrPrintModal('${escapeHtml(u.unit_code)}', '${escapeHtml(u.unit_name)}')" class="px-2.5 py-1 bg-slate-100 hover:bg-slate-200 rounded-lg text-[10.5px] font-extrabold text-slate-700">QR Kamar</button>
+      <div class="shrink-0 flex items-center gap-1.5">
+        <button type="button" onclick="openQrPrintModal('${escapeHtml(u.unit_code)}', '${escapeHtml(u.unit_name)}')" class="px-2.5 py-1.5 bg-teal-50 hover:bg-teal-100 text-teal-700 rounded-lg text-[10.5px] font-extrabold border border-teal-100">QR Kamar</button>
+        <button type="button" onclick="openMasterEdit('unit','${u.id}')" class="px-2 py-1.5 bg-white border border-teal-200 text-teal-700 rounded-lg text-[10px] font-extrabold hover:bg-teal-50">✏ Edit</button>
+      </div>
     </div>
   `).join('');
 }
@@ -3785,10 +4032,17 @@ function renderMasterUnits() {
 function renderMasterShifts() {
   const list = document.getElementById('master-shift-list');
   if (!list) return;
+  if (!shiftsData.length) {
+    list.innerHTML = '<p class="py-2 text-center text-[10.5px] font-semibold text-slate-400">Belum ada shift kerja.</p>';
+    return;
+  }
   list.innerHTML = shiftsData.map(s => `
-    <div class="py-2 flex items-center justify-between text-xs">
-      <span class="font-extrabold text-slate-800">${escapeHtml(s.name)}</span>
-      <span class="text-slate-500">${escapeHtml(s.hours || '-')}</span>
+    <div class="master-list-row">
+      <div class="min-w-0">
+        <span class="text-xs font-extrabold text-slate-800">${escapeHtml(s.name)}</span>
+        <span class="master-list-chip bg-slate-100 text-slate-600 ml-1.5">${escapeHtml(s.hours || '-')}</span>
+      </div>
+      ${s.id && !s.isLocal ? `<button type="button" onclick="openMasterEdit('shift','${s.id}')" class="shrink-0 px-2 py-1 bg-white border border-slate-200 text-slate-600 rounded-lg text-[10px] font-extrabold hover:bg-slate-50">✏ Edit</button>` : ''}
     </div>
   `).join('');
 }
@@ -3818,16 +4072,22 @@ function renderMasterItems() {
     if (activeMasterItemFilter === 'all') return true;
     return parseItemCategoryMeta(i.category).processType === activeMasterItemFilter;
   });
+  if (!filtered.length) {
+    list.innerHTML = '<p class="py-2 text-center text-[10.5px] font-semibold text-slate-400">Tidak ada item ceklis pada filter ini.</p>';
+    return;
+  }
   list.innerHTML = filtered.map(it => {
     const meta = parseItemCategoryMeta(it.category);
+    const chipClass = meta.processType === 'pulang' ? 'bg-orange-100 text-orange-800' : 'bg-teal-100 text-teal-800';
     return `
-      <div class="py-2 flex items-center justify-between gap-2 text-xs">
-        <div>
-          <p class="font-bold text-slate-800">${escapeHtml(it.item_name)}</p>
-          <span class="text-[9.5px] font-extrabold px-2 py-0.5 rounded ${meta.processType === 'pulang' ? 'bg-orange-100 text-orange-800' : 'bg-teal-100 text-teal-800'}">
-            ${meta.processType === 'pulang' ? 'Pasien Pulang' : 'Rutin / Standar'} • ${escapeHtml(meta.areaLabel)}
-          </span>
+      <div class="master-list-row">
+        <div class="min-w-0">
+          <p class="text-xs font-bold text-slate-800">${escapeHtml(it.item_name)}</p>
+          <span class="master-list-chip ${chipClass} mt-1">${meta.processType === 'pulang' ? 'Pasien Pulang' : 'Rutin / Standar'} • ${escapeHtml(meta.areaLabel)}</span>
         </div>
+      <div class="shrink-0 flex items-center gap-1.5">
+        ${it.is_critical ? '<span class="master-list-chip bg-rose-50 text-rose-600">Wajib</span>' : ''}
+        ${it.id ? `<button type="button" onclick="openMasterEdit('item','${it.id}')" class="px-2 py-1 bg-white border border-teal-200 text-teal-700 rounded-lg text-[10px] font-extrabold hover:bg-teal-50">✏ Edit</button>` : ''}
       </div>
     `;
   }).join('');
@@ -3844,13 +4104,41 @@ document.getElementById('form-add-tech-item')?.addEventListener('submit', async 
   await loadAllData();
 });
 
+document.getElementById('form-add-damage-cat')?.addEventListener('submit', async (e) => {
+  e.preventDefault();
+  if (!isManagerRole()) return;
+  const name = sanitizeInput(document.getElementById('damage-cat-name').value, 80);
+  await db.from('master_items').insert([{ item_name: name, category: DAMAGE_CATEGORY_KEY, is_critical: false }]);
+  await logAuditEvent('Tambah Kategori Kerusakan', name, 'Teknisi');
+  e.target.reset();
+  await loadAllData();
+});
+
+document.getElementById('form-add-fix-cat')?.addEventListener('submit', async (e) => {
+  e.preventDefault();
+  if (!isManagerRole()) return;
+  const name = sanitizeInput(document.getElementById('fix-cat-name').value, 120);
+  await db.from('master_items').insert([{ item_name: name, category: FIX_CHECKLIST_KEY, is_critical: true }]);
+  await logAuditEvent('Tambah Item Ceklis Hasil Perbaikan', name, 'Verifikasi Teknis');
+  e.target.reset();
+  await loadAllData();
+});
+
 function renderTeknisiChecklistMaster() {
   const list = document.getElementById('master-tech-item-list');
   if (!list) return;
   const items = getTeknisiChecklistItems();
+  if (!items.length) {
+    list.innerHTML = '<p class="py-2 text-center text-[10.5px] font-semibold text-slate-400">Belum ada item ceklis teknisi.</p>';
+    return;
+  }
   list.innerHTML = items.map(it => `
-    <div class="py-2 flex items-center justify-between gap-2 text-xs">
-      <span class="font-bold text-slate-800">🔧 ${escapeHtml(it.item_name)}</span>
+    <div class="master-list-row">
+      <span class="text-xs font-bold text-slate-800 min-w-0">🔧 ${escapeHtml(it.item_name)}</span>
+      <div class="shrink-0 flex items-center gap-1.5">
+        ${it.is_critical ? '<span class="master-list-chip bg-purple-50 text-purple-700">Wajib diperiksa</span>' : ''}
+        ${String(it.id).startsWith('def-') ? '' : `<button type="button" onclick="openMasterEdit('techitem','${it.id}')" class="px-2 py-1 bg-white border border-purple-200 text-purple-600 rounded-lg text-[10px] font-extrabold hover:bg-purple-50">✏ Edit</button>`}
+      </div>
     </div>
   `).join('');
 }
@@ -3858,12 +4146,36 @@ function renderTeknisiChecklistMaster() {
 function renderDamageCategoryMaster() {
   const list = document.getElementById('master-damage-cat-list');
   if (!list) return;
-  list.innerHTML = getDamageCategoryList().map(c => `<div class="py-1.5 text-xs font-bold text-slate-700">• ${escapeHtml(c.name)}</div>`).join('');
+  const cats = getDamageCategoryList();
+  if (!cats.length) {
+    list.innerHTML = '<p class="py-2 text-[10.5px] font-semibold text-slate-400">Belum ada kategori kerusakan.</p>';
+    return;
+  }
+  list.innerHTML = cats.map(c => `
+    <div class="master-list-row">
+      <span class="text-xs font-bold text-slate-700 min-w-0">${escapeHtml(c.name)}</span>
+      <div class="shrink-0 flex items-center gap-1.5">
+        <span class="master-list-chip bg-purple-50 text-purple-600">Teknisi</span>
+        ${String(c.id).startsWith('def-') ? '' : `<button type="button" onclick="openMasterEdit('damagecat','${c.id}')" class="px-2 py-1 bg-white border border-purple-200 text-purple-600 rounded-lg text-[10px] font-extrabold hover:bg-purple-50">✏ Edit</button>`}
+      </div>
+    </div>`).join('');
 }
 function renderFixCategoryMaster() {
   const list = document.getElementById('master-fix-cat-list');
   if (!list) return;
-  list.innerHTML = getFixChecklistList().map(c => `<div class="py-1.5 text-xs font-bold text-slate-700">• ${escapeHtml(c.name)}</div>`).join('');
+  const cats = getFixChecklistList();
+  if (!cats.length) {
+    list.innerHTML = '<p class="py-2 text-[10.5px] font-semibold text-slate-400">Belum ada item ceklis hasil perbaikan.</p>';
+    return;
+  }
+  list.innerHTML = cats.map(c => `
+    <div class="master-list-row">
+      <span class="text-xs font-bold text-slate-700 min-w-0">✓ ${escapeHtml(c.name)}</span>
+      <div class="shrink-0 flex items-center gap-1.5">
+        <span class="master-list-chip bg-amber-50 text-amber-700">Verifikasi</span>
+        ${String(c.id).startsWith('def-') ? '' : `<button type="button" onclick="openMasterEdit('fixcat','${c.id}')" class="px-2 py-1 bg-white border border-amber-200 text-amber-700 rounded-lg text-[10px] font-extrabold hover:bg-amber-50">✏ Edit</button>`}
+      </div>
+    </div>`).join('');
 }
 
 // ==================== ANALITIK, EXPORT, NOTIFIKASI & QR ====================
@@ -3939,15 +4251,222 @@ function handleSecretHistoryTap() {
   }
 }
 
-function openExportPreviewModal(mode) {
-  const body = document.getElementById('export-preview-body');
-  if (body) {
-    body.innerHTML = `<div class="bg-white rounded-2xl p-4 text-xs"><h4 class="font-extrabold mb-2">Rekap Laporan (${mode.toUpperCase()}) - Total ${inspectionsData.length} Aktivitas</h4><p class="text-slate-600">Siap diunduh atau dicetak untuk arsip manajemen RS Khusus Bedah SS Medika.</p></div>`;
+let activeExportMode = 'pdf';
+
+function getFilteredExportRows() {
+  const unit = document.getElementById('export-filter-unit')?.value || 'all';
+  const sm = parseInt(document.getElementById('export-start-month')?.value || '1', 10) || 1;
+  const sy = parseInt(document.getElementById('export-start-year')?.value || new Date().getFullYear(), 10);
+  const em = parseInt(document.getElementById('export-end-month')?.value || '12', 10) || 12;
+  const ey = parseInt(document.getElementById('export-end-year')?.value || new Date().getFullYear(), 10);
+  const start = new Date(sy, sm - 1, 1, 0, 0, 0);
+  const end = new Date(ey, em - 1, new Date(ey, em, 0).getDate(), 23, 59, 59);
+  return (inspectionsData || []).filter(r => {
+    if (!r || !r.created_at) return false;
+    const d = new Date(r.created_at);
+    if (isNaN(d) || d < start || d > end) return false;
+    if (unit !== 'all' && normalizeText(r.unit_name) !== normalizeText(unit)) return false;
+    return true;
+  }).sort((a, b) => new Date(b.created_at) - new Date(a.created_at));
+}
+
+function exportPeriodLabel() {
+  const sm = parseInt(document.getElementById('export-start-month')?.value || '1', 10) || 1;
+  const sy = document.getElementById('export-start-year')?.value || new Date().getFullYear();
+  const em = parseInt(document.getElementById('export-end-month')?.value || '12', 10) || 12;
+  const ey = document.getElementById('export-end-year')?.value || new Date().getFullYear();
+  const unit = document.getElementById('export-filter-unit')?.value || 'all';
+  let label = `Periode ${BULAN_NAMA_ID[sm - 1] || ''} ${sy} – ${BULAN_NAMA_ID[em - 1] || ''} ${ey}`;
+  if (unit !== 'all') label += ` • Unit: ${unit}`;
+  return label;
+}
+
+function previewRowType(r) {
+  if (isRepairRecord(r)) return { label: 'Perbaikan Teknis', cls: 'bg-purple-50 text-purple-700' };
+  if (isNurseRequestRecord(r)) {
+    const t = getNurseRequestTypeFromString((r.notes || '') + ' ' + (r.shift || ''));
+    return { label: t.label, cls: 'bg-sky-50 text-sky-700' };
   }
+  if (isDapurMealRecord(r)) return { label: 'Penyajian Makanan', cls: 'bg-amber-50 text-amber-700' };
+  if (isDapurInfoRecord(r)) return { label: 'Info Dapur', cls: 'bg-orange-50 text-orange-700' };
+  return { label: 'Ceklis Kebersihan', cls: 'bg-teal-50 text-teal-700' };
+}
+
+function previewRowStatus(r) {
+  if (isRepairRecord(r)) return repairStatusLabel(r).replace(/[✅🔧⏳]/g, '').trim() || 'Menunggu';
+  if (isInspectionOfficiallyApproved(r)) return 'Siap / Disetujui';
+  if (isRevisionRequested(r)) return 'Perlu Perbaikan';
+  if (isCancelledNurseRecord(r)) return 'Dibatalkan';
+  return String(r.final_status || 'Aktivitas Tercatat');
+}
+
+function formatPreviewDate(iso) {
+  const d = new Date(iso);
+  if (isNaN(d)) return '-';
+  return d.toLocaleDateString('id-ID', { day: '2-digit', month: 'short', year: 'numeric' }) + ' ' + d.toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit' });
+}
+
+function buildExportPreviewHtml(rows, mode) {
+  const includeUsage = document.getElementById('exp-opt-room-usage')?.checked !== false;
+  const includeDiscipline = document.getElementById('exp-opt-discipline')?.checked !== false;
+  const includeTable = document.getElementById('exp-opt-recap-table')?.checked !== false;
+  const siapCount = rows.filter(r => isInspectionOfficiallyApproved(r)).length;
+  const repairCount = rows.filter(r => isRepairRecord(r)).length;
+  const activeUnits = new Set(rows.map(r => normalizeText(r.unit_name)).filter(Boolean)).size;
+
+  let html = `
+    <div class="bg-white rounded-2xl border border-slate-200 p-3.5 space-y-3">
+      <div class="flex items-start justify-between gap-2">
+        <div>
+          <h2 class="text-sm font-extrabold text-slate-900">Rekap Kesiapan Kamar — RS Khusus Bedah SS Medika</h2>
+          <p class="text-[11px] text-slate-500 font-semibold">${escapeHtml(exportPeriodLabel())}</p>
+          <p class="text-[10px] text-slate-400 font-semibold">Dibuat: ${new Date().toLocaleString('id-ID')} • Format: ${mode === 'excel' ? 'Excel / CSV' : 'PDF'}</p>
+        </div>
+        <span class="shrink-0 text-[10px] font-extrabold px-2.5 py-1 rounded-full ${mode === 'excel' ? 'bg-emerald-100 text-emerald-700' : 'bg-rose-100 text-rose-700'}">${rows.length} Aktivitas</span>
+      </div>
+      <div class="grid grid-cols-2 sm:grid-cols-4 gap-2">
+        <div class="rounded-xl bg-slate-50 border border-slate-100 p-2.5"><p class="text-[9.5px] font-extrabold text-slate-500 uppercase">Total Aktivitas</p><p class="text-base font-extrabold text-slate-900">${rows.length}</p></div>
+        <div class="rounded-xl bg-teal-50 border border-teal-100 p-2.5"><p class="text-[9.5px] font-extrabold text-teal-600 uppercase">Kamar Siap / Approve</p><p class="text-base font-extrabold text-teal-700">${siapCount}</p></div>
+        <div class="rounded-xl bg-purple-50 border border-purple-100 p-2.5"><p class="text-[9.5px] font-extrabold text-purple-600 uppercase">Perbaikan Teknis</p><p class="text-base font-extrabold text-purple-700">${repairCount}</p></div>
+        <div class="rounded-xl bg-indigo-50 border border-indigo-100 p-2.5"><p class="text-[9.5px] font-extrabold text-indigo-600 uppercase">Unit Tercatat</p><p class="text-base font-extrabold text-indigo-700">${activeUnits}</p></div>
+      </div>`;
+
+  if (includeUsage) {
+    const unitCounts = {};
+    rows.forEach(r => { const k = r.unit_name || '-'; unitCounts[k] = (unitCounts[k] || 0) + 1; });
+    const usageRows = Object.entries(unitCounts).sort((a, b) => b[1] - a[1]).slice(0, 12);
+    html += `<div class="space-y-1.5"><h4 class="text-[11px] font-extrabold text-slate-800">Pemakaian Kamar (Ringkasan)</h4><div class="grid grid-cols-2 sm:grid-cols-3 gap-1.5">` +
+      usageRows.map(([name, count]) => `<div class="rounded-lg bg-white border border-slate-200 px-2.5 py-1.5 flex items-center justify-between"><span class="text-[10.5px] font-bold text-slate-700 truncate">${escapeHtml(name)}</span><span class="text-[10px] font-extrabold text-teal-700">${count}×</span></div>`).join('') +
+      `</div></div>`;
+  }
+
+  if (includeDiscipline) {
+    const shiftCounts = {};
+    rows.forEach(r => { const k = r.shift || 'Tanpa Shift'; shiftCounts[k] = (shiftCounts[k] || 0) + 1; });
+    const shiftRows = Object.entries(shiftCounts).sort((a, b) => b[1] - a[1]);
+    html += `<div class="space-y-1.5"><h4 class="text-[11px] font-extrabold text-slate-800">Kedisiplinan Berdasarkan Shift</h4><div class="flex flex-wrap gap-1.5">` +
+      shiftRows.map(([name, count]) => `<span class="text-[10px] font-extrabold px-2.5 py-1 rounded-full bg-slate-100 text-slate-700">${escapeHtml(name)} • ${count}</span>`).join('') +
+      `</div></div>`;
+  }
+
+  if (includeTable) {
+    const shown = rows.slice(0, 150);
+    html += `<div class="space-y-1.5">
+      <h4 class="text-[11px] font-extrabold text-slate-800">Tabel Rekap Aktivitas${rows.length > 150 ? ' (150 terbaru dari ' + rows.length + ')' : ''}</h4>
+      <div class="overflow-x-auto rounded-xl border border-slate-200">
+        <table class="w-full text-[10.5px]">
+          <thead><tr class="bg-slate-100 text-slate-700">
+            <th class="px-2 py-1.5 text-left font-extrabold">#</th>
+            <th class="px-2 py-1.5 text-left font-extrabold">Tanggal</th>
+            <th class="px-2 py-1.5 text-left font-extrabold">Unit</th>
+            <th class="px-2 py-1.5 text-left font-extrabold">Shift</th>
+            <th class="px-2 py-1.5 text-left font-extrabold">Petugas</th>
+            <th class="px-2 py-1.5 text-left font-extrabold">Jenis</th>
+            <th class="px-2 py-1.5 text-left font-extrabold">Status</th>
+          </tr></thead><tbody>`;
+    html += shown.map((r, idx) => {
+      const t = previewRowType(r);
+      return `<tr class="border-t border-slate-100">
+        <td class="px-2 py-1.5 text-slate-500">${idx + 1}</td>
+        <td class="px-2 py-1.5 text-slate-700 whitespace-nowrap">${escapeHtml(formatPreviewDate(r.created_at))}</td>
+        <td class="px-2 py-1.5 font-bold text-slate-800">${escapeHtml(r.unit_name || '-')}</td>
+        <td class="px-2 py-1.5 text-slate-600">${escapeHtml(r.shift || '-')}</td>
+        <td class="px-2 py-1.5 text-slate-600">${escapeHtml(r.inspector_name || '-')}</td>
+        <td class="px-2 py-1.5"><span class="px-1.5 py-0.5 rounded-full text-[9.5px] font-extrabold ${t.cls}">${escapeHtml(t.label)}</span></td>
+        <td class="px-2 py-1.5 text-slate-700 font-semibold">${escapeHtml(previewRowStatus(r))}</td>
+      </tr>`;
+    }).join('');
+    html += `</tbody></table></div></div>`;
+  }
+
+  if (!rows.length) {
+    html = `<div class="bg-white rounded-2xl border border-dashed border-slate-300 p-8 text-center space-y-2">
+      <p class="text-sm font-extrabold text-slate-700">Tidak ada data pada filter ini</p>
+      <p class="text-[11px] text-slate-500 font-semibold">Ubah filter unit atau periode bulan, lalu buka pratinjau kembali.</p>
+    </div>`;
+  }
+  return html;
+}
+
+function openExportPreviewModal(mode) {
+  activeExportMode = mode === 'excel' ? 'excel' : 'pdf';
+  const rows = getFilteredExportRows();
+  const body = document.getElementById('export-preview-body');
+  const title = document.getElementById('export-preview-title');
+  const subtitle = document.getElementById('export-preview-subtitle');
+  if (title) title.textContent = activeExportMode === 'excel' ? 'Pratinjau Rekap Excel' : 'Pratinjau Laporan PDF';
+  if (subtitle) subtitle.textContent = exportPeriodLabel();
+  if (body) body.innerHTML = buildExportPreviewHtml(rows, activeExportMode);
+  const dl = document.getElementById('btn-confirm-export-download');
+  if (dl) dl.textContent = activeExportMode === 'excel' ? 'Unduh Excel' : 'Unduh PDF';
   openModalWithHistory('modal-export-preview');
 }
-function confirmDownloadFromPreview() { closeActiveModal('modal-export-preview'); window.print(); }
-function printPreviewDocument() { window.print(); }
+
+function confirmDownloadFromPreview() {
+  downloadPreviewReport(activeExportMode);
+}
+
+function printPreviewDocument() {
+  const body = document.getElementById('export-preview-body');
+  if (!body) return;
+  const frame = document.createElement('iframe');
+  frame.style.cssText = 'position:fixed;right:0;bottom:0;width:0;height:0;border:0;';
+  document.body.appendChild(frame);
+  const doc = frame.contentWindow.document;
+  doc.open();
+  doc.write(`<html><head><meta charset="utf-8"><title>Rekap Kamar RS Khusus Bedah SS Medika</title><style>
+    body{font-family:Arial,Helvetica,sans-serif;padding:14px;color:#0f172a;font-size:12px}
+    h2{font-size:15px;margin:0 0 4px} h4{font-size:12px;margin:8px 0 4px}
+    table{border-collapse:collapse;width:100%;font-size:10px}
+    th,td{border:1px solid #cbd5e1;padding:4px 6px;text-align:left} th{background:#f0fdfa}
+    .rounded-xl{border-radius:8px}.bg-slate-50{background:#f8fafc}.bg-teal-50{background:#f0fdfa}
+    .bg-purple-50{background:#faf5ff}.bg-indigo-50{background:#eef2ff}.bg-amber-50{background:#fffbeb}.bg-orange-50{background:#fff7ed}.bg-sky-50{background:#f0f9ff}
+    .p-25{padding:10px}.muted{color:#64748b;font-size:10px}
+  </style></head><body>${body.innerHTML}</body></html>`);
+  doc.close();
+  frame.contentWindow.focus();
+  setTimeout(() => { try { frame.contentWindow.print(); } catch (e) {} setTimeout(() => frame.remove(), 800); }, 250);
+}
+
+function downloadPreviewReport(mode) {
+  const body = document.getElementById('export-preview-body');
+  if (!body) return;
+  if (mode === 'excel') {
+    const stamp = new Date().toISOString().slice(0, 10);
+    const html = `<html xmlns:x="urn:schemas-microsoft-com:office:excel"><head><meta charset="utf-8"></head><body>${body.innerHTML}</body></html>`;
+    const blob = new Blob(['\ufeff' + html], { type: 'application/vnd.ms-excel' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `rekap-kamar-${stamp}.xls`;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 2000);
+    closeActiveModal('modal-export-preview');
+    return;
+  }
+  if (typeof html2pdf !== 'function') { window.print(); closeActiveModal('modal-export-preview'); return; }
+  const stamp = new Date().toISOString().slice(0, 10);
+  const clone = body.cloneNode(true);
+  clone.id = 'pdf-export-root';
+  clone.style.background = '#ffffff';
+  clone.style.padding = '12px';
+  document.body.appendChild(clone);
+  html2pdf().set({
+    margin: [10, 10, 10, 10],
+    filename: `rekap-kamar-${stamp}.pdf`,
+    image: { type: 'jpeg', quality: 0.92 },
+    html2canvas: { scale: 2, useCORS: true, backgroundColor: '#ffffff' },
+    jsPDF: { unit: 'mm', format: 'a4', orientation: 'landscape' }
+  }).from(clone).save().then(() => {
+    clone.remove();
+    closeActiveModal('modal-export-preview');
+  }).catch((e) => {
+    clone.remove();
+    alert('Gagal membuat PDF: ' + (e?.message || e));
+  });
+}
 
 function showInAppBanner(report) {
   latestNotifReport = report;
@@ -4113,7 +4632,16 @@ function openReportInForm(reportId) {
 }
 function loadExistingInspectionToForm(unitId) {}
 function triggerPwaInstall() {
-  if (deferredInstallPrompt) deferredInstallPrompt.prompt();
+  if (deferredInstallPrompt) {
+    deferredInstallPrompt.prompt();
+    deferredInstallPrompt.userChoice.then((choice) => {
+      if (choice.outcome === 'accepted') deferredInstallPrompt = null;
+    }).catch(() => {});
+  } else if (navigator.userAgent.match(/iPad|iPhone|iPod/i)) {
+    alert('iPhone/iPad: ketuk tombol Share (kotak panah naik) di Safari, lalu pilih "Tambah ke Layar Utama".');
+  } else {
+    alert('Browser belum menawarkan tombol instal otomatis. Gunakan ikon titik tiga / instal di address bar, atau "Add to Home Screen" pada menu browser.');
+  }
 }
 function loadPublicReport(code) {
   const c = document.getElementById('public-report-container');

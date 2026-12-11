@@ -1,10 +1,12 @@
-// Service Worker v9.0 — Cek Kesiapan Kamar RS Khusus Bedah SS Medika
-const CACHE_NAME = 'cek-kamar-ssmedika-v9.0';
+// Service Worker v9.2 — Cek Kesiapan Kamar RS Khusus Bedah SS Medika
+const CACHE_NAME = 'cek-kamar-ssmedika-v9.2';
 const STATIC_ASSETS = [
   './',
   './index.html',
-  './app.js?v=9.0',
-  './manifest.json'
+  './app.js?v=9.2',
+  './manifest.json',
+  './192x192.png',
+  './512x512.png'
 ];
 
 self.addEventListener('install', (event) => {
