@@ -4,7 +4,7 @@
 // Pengaturan Hak Akses Role, Sakelar Approval Ganda, & 5 Lapisan Keamanan
 // ============================================================================
 
-const APP_VERSION = '9.6';
+const APP_VERSION = '9.7';
 const SUPABASE_URL = 'https://ymxpxrrjxnujygabrhsg.supabase.co';
 const SUPABASE_ANON_KEY = 'sb_publishable_AXcmTZqRh9W-Qs0yoEcUdQ_bxLpar50';
 const AUTH_EMAIL_DOMAIN = '@ssmedika.local';
@@ -4034,6 +4034,26 @@ function openMasterEdit(kind, id) {
   openModalWithHistory('modal-master-edit');
 }
 
+// ==================== PENGELOLAAN AKUN: PEMANGGIL RPC admin_manage_user ====================
+// Mendeteksi bahwa fungsi SQL admin_manage_user BELUM terpasang di Supabase (bukan galat bisnis dari fungsi tsb).
+function isMissingRpcError(err) {
+  if (!err) return false;
+  const code = String(err.code || '');
+  const msg = `${err.message || ''} ${err.details || ''} ${err.hint || ''}`;
+  return ['PGRST202', 'PGRST203', '42883'].includes(code) ||
+    /could not find the function|schema cache|function .*admin_manage_user.* does not exist/i.test(msg);
+}
+
+async function callAdminManageUser(payload) {
+  try {
+    const { data, error } = await db.rpc('admin_manage_user', payload);
+    if (!error) return { ok: true, data, error: null, missing: false };
+    return { ok: false, data: null, error, missing: isMissingRpcError(error) };
+  } catch (err) {
+    return { ok: false, data: null, error: { message: err?.message || String(err) }, missing: false };
+  }
+}
+
 document.getElementById('form-master-edit')?.addEventListener('submit', async (e) => {
   e.preventDefault();
   if (!isManagerRole()) return alert('Hanya Manajemen yang dapat mengubah data pengaturan.');
@@ -4056,6 +4076,15 @@ document.getElementById('form-master-edit')?.addEventListener('submit', async (e
       }
       if (password && password.length < 6) return alert('Password baru minimal 6 karakter.');
 
+      if (!ALL_ROLE_KEYS.includes(role)) return alert('Role tidak valid.');
+      const isSelfAccount = currentUser && (
+        String(rec.id) === String(currentUser.id) ||
+        (rec.auth_user_id && String(rec.auth_user_id) === String(currentUser.auth_user_id))
+      );
+      if (isSelfAccount && (!isActive || role !== 'manajemen')) {
+        return alert('Akun Anda sendiri tidak boleh dinonaktifkan atau diturunkan role-nya agar Manajemen tidak terkunci dari sistem.');
+      }
+
       const payload = {
         p_action: 'update',
         p_username: newUsername,
@@ -4065,8 +4094,14 @@ document.getElementById('form-master-edit')?.addEventListener('submit', async (e
         p_user_id: rec.id,
         p_is_active: isActive
       };
-      const { error } = await db.rpc('admin_manage_user', payload);
+      const rpcRes = await callAdminManageUser(payload);
+      const error = rpcRes.ok ? null : rpcRes.error;
+      // Galat bisnis dari fungsi SQL (mis. username bentrok) ditampilkan apa adanya, tanpa fallback yang menyesatkan
+      if (error && !rpcRes.missing) {
+        return alert('Gagal memperbarui akun: ' + (error.message || 'Terjadi kesalahan pada server.'));
+      }
       if (error) {
+        // Fallback: fungsi SQL belum terpasang -> hanya profil aplikasi yang bisa diperbarui
         const fb = await db.from('app_users').update({
           username: newUsername,
           full_name: fullName,
@@ -4075,8 +4110,9 @@ document.getElementById('form-master-edit')?.addEventListener('submit', async (e
         }).eq('id', rec.id);
         if (fb.error) return alert('Gagal memperbarui akun: ' + error.message + ' | ' + fb.error.message);
         await logAuditEvent('Edit Profil Akun', newUsername, `Role: ${roleLabel(role)}, Aktif: ${isActive}`);
-        if (password) {
-          alert('Profil akun berhasil diperbarui, tetapi reset password memerlukan SQL terbaru (supabase-security-v9.sql) dijalankan di Supabase SQL Editor.');
+        const needsAuthSql = Boolean(password) || !rec.auth_user_id || newUsername !== String(rec.username || '').toLowerCase();
+        if (needsAuthSql) {
+          alert('Profil akun berhasil diperbarui, tetapi reset password / pergantian username login memerlukan SQL "Kelola Akun & Role" (fungsi admin_manage_user) dijalankan di Supabase SQL Editor.');
         }
       } else {
         await logAuditEvent('Edit Akun Pengguna', newUsername, `Role: ${roleLabel(role)}, Aktif: ${isActive}`);
@@ -4153,7 +4189,8 @@ document.getElementById('form-add-user')?.addEventListener('submit', async (e) =
   const oldHtml = btn?.innerHTML;
   if (btn) { btn.disabled = true; btn.textContent = 'Menyimpan Akun...'; }
   try {
-    const { error } = await db.rpc('admin_manage_user', {
+    if (!ALL_ROLE_KEYS.includes(role)) return showError('Role tidak valid.');
+    const rpcRes = await callAdminManageUser({
       p_action: 'create',
       p_username: username,
       p_password: password,
@@ -4162,6 +4199,11 @@ document.getElementById('form-add-user')?.addEventListener('submit', async (e) =
       p_user_id: null,
       p_is_active: true
     });
+    const error = rpcRes.ok ? null : rpcRes.error;
+    // Galat bisnis dari fungsi SQL (mis. username sudah dipakai) ditampilkan apa adanya
+    if (error && !rpcRes.missing) {
+      return showError('Gagal menyimpan akun: ' + (error.message || 'Terjadi kesalahan pada server.'));
+    }
 
     if (error) {
       // Fallback 1: Coba signUp via klien sekunder tanpa memutus sesi Manajemen yang sedang aktif
@@ -4192,7 +4234,7 @@ document.getElementById('form-add-user')?.addEventListener('submit', async (e) =
       if (createdAuthId) {
         showSuccess(`Akun ${fullName} (@${username}) — ${roleLabel(role)} berhasil dibuat dan siap digunakan login.`);
       } else {
-        showSuccess(`Profil ${fullName} (@${username}) berhasil ditambahkan. Jika belum bisa login, jalankan file supabase-security-v9.sql di Supabase SQL Editor.`);
+        showSuccess(`Profil ${fullName} (@${username}) berhasil ditambahkan. Akun ini BELUM bisa dipakai login sampai SQL "Kelola Akun & Role" (fungsi admin_manage_user) dijalankan di Supabase SQL Editor, lalu isi Password Baru lewat tombol Edit.`);
       }
       return;
     }
@@ -4215,18 +4257,24 @@ function renderUsers() {
     list.innerHTML = '<p class="py-2 text-center text-[10.5px] font-semibold text-slate-400">Belum ada akun terdaftar.</p>';
     return;
   }
-  list.innerHTML = usersData.map(u => `
+  list.innerHTML = usersData.map(u => {
+    const isSelf = currentUser && String(u.id) === String(currentUser.id);
+    const noLogin = !u.auth_user_id;
+    return `
     <div class="master-list-row">
       <div class="min-w-0">
         <p class="text-xs font-extrabold text-slate-900 break-words">${escapeHtml(u.full_name)} <span class="text-[10px] font-bold text-slate-400">(@${escapeHtml(u.username)})</span></p>
         <span class="master-list-chip bg-indigo-50 text-indigo-700 mt-1">${escapeHtml(roleLabel(u.role))}</span>
+        ${isSelf ? '<span class="master-list-chip bg-teal-50 text-teal-700 mt-1 ml-1">Akun Anda</span>' : ''}
+        ${noLogin ? '<span class="master-list-chip bg-amber-50 text-amber-700 mt-1 ml-1">Login belum aktif — isi Password Baru lewat Edit</span>' : ''}
       </div>
       <div class="shrink-0 flex items-center gap-1.5">
         <span class="text-[10px] font-extrabold ${u.is_active !== false ? 'text-emerald-600' : 'text-rose-500'}">${u.is_active !== false ? '● Aktif' : '● Nonaktif'}</span>
         <button type="button" onclick="openMasterEdit('user','${u.id}')" class="px-2 py-1 bg-white border border-indigo-200 text-indigo-600 rounded-lg text-[10px] font-extrabold hover:bg-indigo-50">✏ Edit</button>
       </div>
     </div>
-  `).join('');
+  `;
+  }).join('');
 }
 
 document.getElementById('form-add-unit')?.addEventListener('submit', async (e) => {
@@ -4326,14 +4374,15 @@ function renderMasterItems() {
     const meta = parseItemCategoryMeta(it.category);
     const chipClass = meta.processType === 'pulang' ? 'bg-orange-100 text-orange-800' : 'bg-teal-100 text-teal-800';
     return `
-      <div class="master-list-row">
+      <div class="master-list-row master-item-row">
         <div class="min-w-0">
           <p class="text-xs font-bold text-slate-800">${escapeHtml(it.item_name)}</p>
-          <span class="master-list-chip ${chipClass} mt-1">${meta.processType === 'pulang' ? 'Pasien Pulang' : 'Rutin / Standar'} • ${escapeHtml(meta.areaLabel)}</span>
+          <span class="master-list-chip ${chipClass}">${meta.processType === 'pulang' ? 'Pasien Pulang' : 'Rutin / Standar'} • ${escapeHtml(meta.areaLabel)}</span>
         </div>
-      <div class="shrink-0 flex items-center gap-1.5">
-        ${it.is_critical ? '<span class="master-list-chip bg-rose-50 text-rose-600">Wajib</span>' : ''}
-        ${it.id ? `<button type="button" onclick="openMasterEdit('item','${it.id}')" class="px-2 py-1 bg-white border border-teal-200 text-teal-700 rounded-lg text-[10px] font-extrabold hover:bg-teal-50">✏ Edit</button>` : ''}
+        <div class="shrink-0 flex items-center gap-1.5">
+          ${it.is_critical ? '<span class="master-list-chip bg-rose-50 text-rose-600">Wajib</span>' : ''}
+          ${it.id ? `<button type="button" onclick="openMasterEdit('item','${it.id}')" class="px-2 py-1 bg-white border border-teal-200 text-teal-700 rounded-lg text-[10px] font-extrabold hover:bg-teal-50">✏ Edit</button>` : ''}
+        </div>
       </div>
     `;
   }).join('');
@@ -4500,6 +4549,30 @@ function setRepairTableFilter(flt) {
   analyticsRepairStatusFilter = flt;
   ['all', 'menunggu', 'proses', 'selesai'].forEach(k => document.getElementById(`rep-flt-${k}`)?.classList.toggle('subtab-btn-active', k === flt));
   renderRepairTable(getFilteredExportRows());
+}
+
+// Kinerja petugas HANYA menghitung akun Petugas Kebersihan & Teknisi.
+// Pada form checklist kebersihan, kolom inspector_name berisi nama PEMERIKSA (Perawat/Manajemen) yang dipilih di form;
+// pelaksana sebenarnya tersimpan di catatan "[Pelaksana: ...]". Manajemen/Perawat/Dapur/Security bukan petugas.
+const NON_STAFF_NAME_PATTERN = /^(tim\s+)?(manajemen|management|perawat|nurse|dapur|security|admin|administrator)\b|nurse\s*station/i;
+
+function resolveStaffPerformer(r) {
+  const storedRole = String(r?.inspector_role || '').toLowerCase();
+  if (!['petugas', 'teknisi'].includes(storedRole)) return null;
+
+  const meta = parseNotesMetadata(r.notes);
+  const executor = (meta.executor && meta.executor !== '__same__') ? meta.executor : '';
+  const name = String((!isRepairRecord(r) && executor) ? executor : (r.inspector_name || '')).trim();
+
+  const key = normalizeText(name);
+  const acct = key ? usersData.find(u => normalizeText(u.full_name) === key || normalizeText(u.username) === key) : null;
+  if (acct) {
+    const acctRole = String(acct.role || '').toLowerCase();
+    if (!['petugas', 'teknisi'].includes(acctRole)) return null; // akun Manajemen/Perawat/Dapur/Security bukan petugas
+    return { name: acct.full_name || name, role: acctRole };
+  }
+  if (name && NON_STAFF_NAME_PATTERN.test(name)) return null;
+  return { name: name || (storedRole === 'teknisi' ? 'Teknisi' : 'Petugas'), role: storedRole };
 }
 
 function avgNumeric(arr) {
@@ -4802,10 +4875,10 @@ function renderAnalyticsMasterTables(rows) {
   // 2. GRAFIK & TABEL KINERJA PETUGAS (KEBERSIHAN & TEKNISI)
   const byName = {};
   rows.forEach(r => {
-    const role = (r.inspector_role || '').toLowerCase();
-    if (!['petugas', 'teknisi'].includes(role)) return;
+    const performer = resolveStaffPerformer(r);
+    if (!performer) return; // Manajemen & non-petugas tidak masuk grafik kinerja
+    const { role, name } = performer;
     if (analyticsPerfRoleFilter !== 'all' && role !== analyticsPerfRoleFilter) return;
-    const name = String(r.inspector_name || '').trim() || (role === 'teknisi' ? 'Teknisi' : 'Petugas');
     const key = `${role}::${name}`;
     if (!byName[key]) byName[key] = { name, role, total: 0, selesai: 0, berjalan: 0, scores: [] };
     const b = byName[key];
@@ -4955,10 +5028,10 @@ function renderComplianceTable(rows) {
   if (!body) return;
   const byName = {};
   rows.forEach(r => {
-    const role = (r.inspector_role || '').toLowerCase();
-    if (!['petugas', 'teknisi'].includes(role)) return;
+    const performer = resolveStaffPerformer(r);
+    if (!performer) return; // Manajemen & non-petugas tidak ikut tabel kepatuhan petugas
+    const { role, name } = performer;
     if (analyticsComplianceRoleFilter !== 'all' && role !== analyticsComplianceRoleFilter) return;
-    const name = String(r.inspector_name || 'Petugas').trim() || 'Petugas';
     const key = `${role}::${name}`;
     if (!byName[key]) byName[key] = { name, role, total: 0, scores: [], complete: 0, withPhoto: 0 };
     const b = byName[key];
