@@ -546,10 +546,10 @@
             </div>
             <div class="grid grid-cols-2 gap-2">
               <button type="button" id="cleaning-mode-rutin-btn" onclick="setCleaningMode('rutin')" class="task-action-btn justify-center bg-teal-600 text-white shadow-sm">
-                <span>🛏️</span> Rutin / Standar
+                <span>🛏️</span> Siapkan Kamar
               </button>
               <button type="button" id="cleaning-mode-pulang-btn" onclick="setCleaningMode('pulang')" class="task-action-btn justify-center bg-white text-slate-600 border border-slate-200">
-                <span>🚪</span> Setelah Pasien Pulang
+                <span>🚪</span> Pasien Pulang
               </button>
             </div>
             <p id="cleaning-mode-hint" class="text-[10.5px] text-slate-600 leading-relaxed"></p>
@@ -569,8 +569,11 @@
 
             <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
               <div>
-                <label class="block text-[11px] font-extrabold text-slate-700 mb-1">3. Peninjau / Tujuan Approval</label>
-                <select id="inspect-officer-select" class="w-full px-3 py-2.5 rounded-xl bg-slate-50 border border-slate-200 text-xs font-bold text-slate-800 outline-none focus:border-teal-500"></select>
+                <div class="flex items-center justify-between gap-1 mb-1">
+                  <label class="text-[11px] font-extrabold text-slate-700">3. Peninjau / Tujuan Approval</label>
+                  <span id="reviewer-lock-badge" class="text-[9.5px] font-bold text-teal-700"></span>
+                </div>
+                <select id="inspect-officer-select" class="w-full px-3 py-2.5 rounded-xl bg-slate-100 border border-slate-200 text-xs font-bold text-slate-800 outline-none focus:border-teal-500 disabled:opacity-90 disabled:cursor-not-allowed"></select>
               </div>
               <div>
                 <div class="flex items-center justify-between mb-1">
@@ -1187,7 +1190,7 @@
               </div>
               <div class="flex flex-wrap gap-1 bg-slate-100 p-1 rounded-xl self-start sm:self-auto shrink-0">
                 <button type="button" id="filter-master-item-all" onclick="setMasterItemFilter('all')" class="subtab-btn subtab-btn-active !py-1 !px-2">Semua</button>
-                <button type="button" id="filter-master-item-rutin" onclick="setMasterItemFilter('rutin')" class="subtab-btn !py-1 !px-2">Rutin</button>
+                <button type="button" id="filter-master-item-rutin" onclick="setMasterItemFilter('rutin')" class="subtab-btn !py-1 !px-2">Siapkan Kamar</button>
                 <button type="button" id="filter-master-item-pulang" onclick="setMasterItemFilter('pulang')" class="subtab-btn !py-1 !px-2">Pulang</button>
               </div>
             </div>
@@ -1198,7 +1201,7 @@
                 <label class="block min-w-0">
                   <span class="block text-[9.5px] font-extrabold text-slate-500 mb-0.5">Jenis Ceklis</span>
                   <select id="item-cleaning-type" class="w-full px-3 py-2 rounded-xl bg-slate-50 border border-slate-200 text-xs font-bold outline-none focus:border-teal-400">
-                    <option value="rutin">Rutin / Standar</option>
+                    <option value="rutin">Siapkan Kamar</option>
                     <option value="pulang">Pasien Pulang</option>
                   </select>
                 </label>
@@ -1522,32 +1525,31 @@
           <i data-lucide="layers" class="w-4 h-4 text-teal-600"></i> 1. Fungsi Utama Aplikasi
         </h4>
         <p class="text-[11px] text-slate-700 leading-relaxed">
-          Platform koordinasi operasional rawat inap terpadu yang menghubungkan <strong>Perawat (Nurse Station)</strong>, <strong>Petugas Kebersihan</strong>, <strong>Teknisi Fasilitas</strong>, <strong>Unit Gizi / Dapur</strong>, <strong>Security</strong>, dan <strong>Manajemen</strong> secara <em>real-time</em> mulai dari proses persiapan kamar pasien baru, pemeliharaan sarana, jadwal penyajian gizi, hingga pembersihan pasca pasien pulang.
+          Aplikasi koordinasi kesiapan kamar rawat inap secara <em>real-time</em>. Menghubungkan <strong>Perawat</strong>, <strong>Petugas Kebersihan</strong>, <strong>Teknisi</strong>, <strong>Dapur</strong>, <strong>Security</strong>, dan <strong>Manajemen</strong> dalam satu alur kerja: mulai dari persiapan kamar pasien baru, perbaikan fasilitas, jadwal makan pasien, hingga pembersihan setelah pasien pulang.
         </p>
       </div>
 
-      <!-- 2. Keunggulan Sistem -->
-      <div class="rounded-2xl bg-indigo-50/70 border border-indigo-200 p-3.5 space-y-2">
+      <!-- 2. Keunggulan Utama -->
+      <div class="rounded-2xl bg-indigo-50/70 border border-indigo-200 p-3.5 space-y-1.5">
         <h4 class="text-xs font-extrabold text-indigo-950 flex items-center gap-1.5">
-          <i data-lucide="sparkles" class="w-4 h-4 text-indigo-600"></i> 2. Keunggulan Teknologi &amp; Alur Kerja
+          <i data-lucide="sparkles" class="w-4 h-4 text-indigo-600"></i> 2. Keunggulan Utama
         </h4>
-        <ul class="text-[11px] text-slate-700 space-y-1.5 leading-relaxed list-disc pl-4">
-          <li><strong>Notifikasi Suara Cerdas 1x Tepat Sasaran:</strong> Peringatan suara Bahasa Indonesia otomatis berbunyi 1 kali hanya di perangkat role yang dituju (Kebersihan, Teknisi, Dapur, Perawat, atau Manajemen) tanpa pengulangan spam.</li>
-          <li><strong>Sinkronisasi Ceklis Otomatis:</strong> Memisahkan standar pemeriksaan kebersihan rutin, ceklis khusus pasca pasien pulang, serta ceklis teknis (AC, kelistrikan, air, bed pasien, nurse call, kunci/pintu).</li>
-          <li><strong>Kontrol Approval Ganda &amp; Hak Akses Dinamis:</strong> Manajemen dapat mengatur sakelar persetujuan Perawat &amp; Manajemen secara terpisah serta menyesuaikan hak akses menu tiap role.</li>
-          <li><strong>Keamanan Berlapis &amp; Audit Permanen:</strong> Dilengkapi enkripsi HTTPS/CSP, token sesi acak per shift, validasi hak akses server (RLS/RPC), sanitasi anti-XSS, serta catatan audit permanen berbasis waktu server asli.</li>
+        <ul class="text-[11px] text-slate-700 space-y-1 leading-relaxed list-disc pl-4">
+          <li><strong>Alur Otomatis &amp; Fleksibel:</strong> Ceklis otomatis menyesuaikan kebutuhan (Siapkan Kamar, Pasien Pulang, atau Teknisi), serta pengaturan sakelar kerja yang bisa disesuaikan oleh Manajemen.</li>
+          <li><strong>Notifikasi Suara Tepat Sasaran:</strong> Peringatan suara hanya berbunyi pada perangkat unit yang bertugas sehingga koordinasi lebih cepat tanpa mengganggu unit lain.</li>
+          <li><strong>Rekap &amp; Dokumentasi Terpadu:</strong> Dilengkapi foto bukti ber-watermark waktu, tinjauan persetujuan (review &amp; approve), serta ekspor laporan PDF dan Excel.</li>
         </ul>
       </div>
 
-      <!-- 3. Manfaat Operasional Rumah Sakit -->
-      <div class="rounded-2xl bg-emerald-50/70 border border-emerald-200 p-3.5 space-y-2">
+      <!-- 3. Manfaat bagi Rumah Sakit -->
+      <div class="rounded-2xl bg-emerald-50/70 border border-emerald-200 p-3.5 space-y-1.5">
         <h4 class="text-xs font-extrabold text-emerald-950 flex items-center gap-1.5">
-          <i data-lucide="trending-up" class="w-4 h-4 text-emerald-600"></i> 3. Manfaat Operasional bagi Rumah Sakit
+          <i data-lucide="trending-up" class="w-4 h-4 text-emerald-600"></i> 3. Manfaat bagi Rumah Sakit
         </h4>
-        <ul class="text-[11px] text-slate-700 space-y-1.5 leading-relaxed list-disc pl-4">
-          <li><strong>Mempercepat Turnaround Time Kamar:</strong> Memangkas waktu tunggu pasien rawat inap melalui koordinasi paralel antara tim kebersihan, teknisi, dan unit gizi.</li>
-          <li><strong>Zero Miskomunikasi Lintas Unit:</strong> Setiap status kamar (Kosong, Proses Disiapkan, Menunggu Approve, Siap Pakai, Maintenance) terpantau akurat di seluruh unit termasuk pos Security.</li>
-          <li><strong>Akuntabilitas &amp; Standar Mutu Akreditasi:</strong> Dokumentasi foto ber-watermark waktu &amp; petugas serta analitik kepatuhan otomatis mendukung audit mutu pelayanan rumah sakit (PDF/Excel).</li>
+        <ul class="text-[11px] text-slate-700 space-y-1 leading-relaxed list-disc pl-4">
+          <li><strong>Kamar Lebih Cepat Siap:</strong> Mempercepat waktu tunggu pasien masuk kamar karena tim kebersihan dan teknisi bekerja paralel.</li>
+          <li><strong>Minim Miskomunikasi:</strong> Status setiap kamar (Kosong, Disiapkan, Menunggu Review, Siap Pakai, Perbaikan) selalu sinkron di semua unit.</li>
+          <li><strong>Mendukung Audit Mutu:</strong> Riwayat pekerjaan, waktu respon, dan bukti foto tercatat rapi dan siap dicetak kapan saja.</li>
         </ul>
       </div>
 

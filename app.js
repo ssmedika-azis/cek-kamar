@@ -185,6 +185,7 @@ let secretTapTimer = null;
 const SHIFT_CATEGORY_KEY = '__SHIFT__';
 const APPROVAL_PERAWAT_KEY = '__CONFIG_APPROVAL_PERAWAT__';
 const APPROVAL_MANAJEMEN_KEY = '__CONFIG_APPROVAL_MANAJEMEN__';
+const USE_NURSE_SIAPKAN_KEY = '__CONFIG_USE_NURSE_SIAPKAN__';
 const ROLE_PERMISSIONS_KEY = '__ROLE_PERMISSIONS__';
 const DAMAGE_CATEGORY_KEY = '__KATEGORI_KERUSAKAN__';
 const FIX_CHECKLIST_KEY = '__KATEGORI_PERBAIKAN__';
@@ -201,6 +202,7 @@ const CLEANING_PULANG_TAG = '[JENIS_LAPORAN: PEMBERSIHAN_PASIEN_PULANG]';
 // 2 Sakelar Approval Terpisah di Akun Manajemen
 let requireApprovalPerawat = localStorage.getItem('ck_approve_perawat') !== 'false';
 let requireApprovalManajemen = localStorage.getItem('ck_approve_manajemen') === 'true';
+let useNurseSiapkanRequest = localStorage.getItem('ck_use_nurse_siapkan') !== 'false';
 
 function isAnyApprovalRequired() {
   return Boolean(requireApprovalPerawat || requireApprovalManajemen);
@@ -613,6 +615,9 @@ function getTargetAudioRolesForReport(report) {
     return ['teknisi'];
   }
   // 3. Siapkan Kamar / Pasien Pulang / Minta Dibersihkan / Revisi Kebersihan -> Petugas Kebersihan (dan Teknisi jika ada item teknisi pada Siapkan Kamar)
+  if (notesStr.includes('[REQ_TYPE: extrabed]') || shiftStr.startsWith('Permintaan Extrabed')) {
+    return ['petugas'];
+  }
   if (notesStr.includes('[REQ_TYPE: siapkan]') || shiftStr.startsWith('Siapkan Kamar')) {
     return notesStr.includes('[TEKNISI_ITEMS:') ? ['petugas', 'teknisi'] : ['petugas'];
   }
@@ -665,6 +670,11 @@ function getSpokenTextForReport(report) {
     const jamMatch = notesStr.match(/\[JAM_MASUK:\s*([^\]]+)\]/i);
     const jamText = jamMatch ? ` pukul ${jamMatch[1].replace(':', ' lewat ')}` : '';
     return `Perhatian bagian dapur, informasi pasien masuk untuk ${loc.spokenLocation}${jamText}. ${cleanExtra}`;
+  }
+  if (notesStr.includes('[REQ_TYPE: extrabed]') || shiftStr.startsWith('Permintaan Extrabed')) {
+    let kalimat = `Perhatian petugas kebersihan, ada permintaan tambahan extrabed di ${loc.spokenLocation}.`;
+    if (cleanExtra) kalimat += ` Catatan: ${cleanExtra}.`;
+    return kalimat;
   }
   if (notesStr.includes('[REQ_TYPE: siapkan]') || shiftStr.startsWith('Siapkan Kamar')) {
     let kalimat = `Perhatian petugas, siapkan ${loc.spokenLocation}.`;
@@ -724,6 +734,7 @@ function isSystemMetaCategory(category) {
     SHIFT_CATEGORY_KEY,
     APPROVAL_PERAWAT_KEY,
     APPROVAL_MANAJEMEN_KEY,
+    USE_NURSE_SIAPKAN_KEY,
     ROLE_PERMISSIONS_KEY,
     DOC_LINK_KEY,
     DAMAGE_CATEGORY_KEY,
@@ -743,6 +754,11 @@ function syncSystemConfigFromItems() {
   if (cfgManajemen) {
     requireApprovalManajemen = String(cfgManajemen.item_name).toUpperCase() === 'ON';
     localStorage.setItem('ck_approve_manajemen', requireApprovalManajemen ? 'true' : 'false');
+  }
+  const cfgUseNurseSiapkan = itemsData.find(i => i.category === USE_NURSE_SIAPKAN_KEY);
+  if (cfgUseNurseSiapkan) {
+    useNurseSiapkanRequest = String(cfgUseNurseSiapkan.item_name).toUpperCase() !== 'OFF';
+    localStorage.setItem('ck_use_nurse_siapkan', useNurseSiapkanRequest ? 'true' : 'false');
   }
   const cfgPerms = itemsData.find(i => i.category === ROLE_PERMISSIONS_KEY);
   if (cfgPerms && cfgPerms.item_name) {
@@ -963,6 +979,23 @@ function renderApprovalToggleCard() {
           <span class="pointer-events-none inline-block h-6 w-6 transform rounded-full bg-white shadow transition duration-200 ${requireApprovalManajemen ? 'translate-x-6' : 'translate-x-0'}"></span>
         </button>
       </div>
+
+      <!-- Sakelar 3: Gunakan Permintaan Siapkan Kamar oleh Perawat -->
+      <div class="flex items-center justify-between gap-3 p-3 rounded-2xl bg-white border ${useNurseSiapkanRequest ? 'border-sky-300' : 'border-amber-300 bg-amber-50/30'}">
+        <div class="space-y-0.5">
+          <div class="flex items-center gap-2 flex-wrap">
+            <span class="text-xs font-extrabold text-slate-900">Gunakan Permintaan Persiapan Kamar oleh Perawat</span>
+            <span class="text-[9px] font-extrabold px-2 py-0.5 rounded-full ${useNurseSiapkanRequest ? 'bg-sky-600 text-white' : 'bg-amber-600 text-white'}">
+              ${useNurseSiapkanRequest ? 'ON' : 'OFF (Mandiri)'}
+            </span>
+          </div>
+          <p class="text-[10.5px] text-slate-500">Jika <strong>OFF</strong>, Petugas Kebersihan dapat langsung mengisi form Siapkan Kamar secara mandiri tanpa menunggu Perawat menekan tombol Siapkan Kamar.</p>
+        </div>
+        <button type="button" onclick="toggleDualApprovalSwitch('nurse_siapkan')" aria-label="Toggle Permintaan Siapkan Kamar Perawat"
+          class="relative inline-flex h-7 w-13 shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors duration-200 ${useNurseSiapkanRequest ? 'bg-sky-600' : 'bg-slate-300'}">
+          <span class="pointer-events-none inline-block h-6 w-6 transform rounded-full bg-white shadow transition duration-200 ${useNurseSiapkanRequest ? 'translate-x-6' : 'translate-x-0'}"></span>
+        </button>
+      </div>
     </div>
   `;
 }
@@ -974,6 +1007,11 @@ async function toggleDualApprovalSwitch(target) {
     localStorage.setItem('ck_approve_perawat', requireApprovalPerawat ? 'true' : 'false');
     await upsertSystemConfigItem(APPROVAL_PERAWAT_KEY, requireApprovalPerawat ? 'ON' : 'OFF');
     await logAuditEvent('Ubah Sakelar Approval Perawat', '-', `Status menjadi ${requireApprovalPerawat ? 'ON' : 'OFF'}`);
+  } else if (target === 'nurse_siapkan') {
+    useNurseSiapkanRequest = !useNurseSiapkanRequest;
+    localStorage.setItem('ck_use_nurse_siapkan', useNurseSiapkanRequest ? 'true' : 'false');
+    await upsertSystemConfigItem(USE_NURSE_SIAPKAN_KEY, useNurseSiapkanRequest ? 'ON' : 'OFF');
+    await logAuditEvent('Ubah Sakelar Permintaan Siapkan Kamar Perawat', '-', `Status menjadi ${useNurseSiapkanRequest ? 'ON' : 'OFF'}`);
   } else {
     requireApprovalManajemen = !requireApprovalManajemen;
     localStorage.setItem('ck_approve_manajemen', requireApprovalManajemen ? 'true' : 'false');
@@ -1108,11 +1146,13 @@ function isNurseRequestRecord(rep) {
   const s = String(rep.shift || '');
   return n.includes(NURSE_REQ_TAG) || n.includes(CHECKOUT_RECORD_TAG) ||
     s.startsWith('Pasien Pulang') || s.startsWith('Siapkan Kamar') ||
+    s.startsWith('Permintaan Extrabed') ||
     s.startsWith('Panggil Teknisi') || s.startsWith('Minta Dibersihkan');
 }
 
 function getNurseRequestTypeFromString(str) {
   const s = String(str || '');
+  if (s.includes('[REQ_TYPE: extrabed]') || s.startsWith('Permintaan Extrabed')) return { key: 'extrabed', label: '+ Extrabed', shortTag: 'EXTRABED', badgeClass: 'bg-cyan-100 text-cyan-800 border-cyan-300' };
   if (s.includes('[REQ_TYPE: siapkan]') || s.startsWith('Siapkan Kamar')) return { key: 'siapkan', label: 'Siapkan Kamar', shortTag: 'SIAPKAN KAMAR', badgeClass: 'bg-sky-100 text-sky-800 border-sky-300' };
   if (s.includes('[REQ_TYPE: teknisi]') || s.startsWith('Panggil Teknisi')) return { key: 'teknisi', label: 'Panggil Teknisi', shortTag: 'PANGGIL TEKNISI', badgeClass: 'bg-purple-100 text-purple-800 border-purple-300' };
   if (s.includes('[REQ_TYPE: bersihkan]') || s.startsWith('Minta Dibersihkan')) return { key: 'bersihkan', label: 'Minta Dibersihkan', shortTag: 'MINTA DIBERSIHKAN', badgeClass: 'bg-amber-100 text-amber-800 border-amber-300' };
@@ -1313,13 +1353,24 @@ function openNurseActionModal(unitId, unitName, actionKey) {
     iconWrap.innerHTML = '<i data-lucide="wrench" class="w-5 h-5"></i>';
     btnSubmit.className = 'py-2.5 bg-purple-600 hover:bg-purple-700 text-white rounded-xl text-xs font-extrabold';
     btnSubmit.textContent = 'Panggil Teknisi';
+  } else if (actionKey === 'extrabed') {
+    techWrap?.classList.add('hidden');
+    techChecklistBox?.classList.add('hidden');
+    titleEl.textContent = 'Permintaan Tambahan Extrabed';
+    descLabel.textContent = 'Catatan / Jumlah Extrabed (Opsional)';
+    descInput.placeholder = 'Contoh: Tambah 1 unit extrabed + selimut untuk keluarga pasien...';
+    hintEl.textContent = 'Notifikasi suara berbunyi 1x di perangkat Petugas Kebersihan untuk menyiapkan extrabed.';
+    iconWrap.className = 'w-9 h-9 rounded-xl bg-cyan-100 text-cyan-700 flex items-center justify-center';
+    iconWrap.innerHTML = '<i data-lucide="bed" class="w-5 h-5"></i>';
+    btnSubmit.className = 'py-2.5 bg-cyan-600 hover:bg-cyan-700 text-white rounded-xl text-xs font-extrabold';
+    btnSubmit.textContent = 'Kirim Permintaan Extrabed';
   } else if (actionKey === 'bersihkan') {
     techWrap?.classList.add('hidden');
     techChecklistBox?.classList.add('hidden');
-    titleEl.textContent = 'Minta Dibersihkan (Ceklis Rutin)';
+    titleEl.textContent = 'Minta Dibersihkan (Siapkan Kamar)';
     descLabel.textContent = 'Bagian Kamar yang Perlu Dibersihkan *';
     descInput.placeholder = 'Contoh: Lantai kamar mandi basah, ganti sprei & handuk...';
-    hintEl.textContent = 'Otomatis mengarahkan Petugas Kebersihan ke Ceklis Pembersihan Rutin / Standar.';
+    hintEl.textContent = 'Otomatis mengarahkan Petugas Kebersihan ke Ceklis Siapkan Kamar.';
     iconWrap.className = 'w-9 h-9 rounded-xl bg-amber-100 text-amber-700 flex items-center justify-center';
     iconWrap.innerHTML = '<i data-lucide="sparkles" class="w-5 h-5"></i>';
     btnSubmit.className = 'py-2.5 bg-amber-600 hover:bg-amber-700 text-white rounded-xl text-xs font-extrabold';
@@ -1336,19 +1387,21 @@ function openNurseActionModal(unitId, unitName, actionKey) {
     btnSubmit.textContent = 'Siapkan Kamar';
 
     if (techChecklistBox) {
-      const categories = getDamageCategoryList().length > 0
+      const categories = (getDamageCategoryList().length > 0
         ? getDamageCategoryList()
-        : DEFAULT_DAMAGE_CATEGORIES.slice(0, 6).map(n => ({ name: n }));
+        : DEFAULT_DAMAGE_CATEGORIES.slice(0, 6).map(n => ({ name: n })))
+        .filter(c => normalizeText(c.name) !== 'lainnya');
       techChecklistBox.classList.remove('hidden');
       techChecklistBox.innerHTML = `
-        <div class="flex items-center justify-between">
-          <label class="text-[11px] font-extrabold text-purple-950">🔧 Tugas Pengecekan Teknisi (Opsional)</label>
-          <span class="text-[9px] font-bold px-2 py-0.5 rounded-full bg-purple-200 text-purple-900">Ke Akun Teknisi</span>
+        <div class="flex items-center justify-between gap-2">
+          <label class="text-[11px] font-extrabold text-purple-950">🔧 Pengecekan Teknisi (Otomatis Tercentang)</label>
+          <span class="text-[9px] font-bold px-2 py-0.5 rounded-full bg-purple-600 text-white">Otomatis ke Teknisi</span>
         </div>
+        <p class="text-[10px] text-purple-800">Seluruh item pengecekan fasilitas kamar otomatis diteruskan ke Teknisi tanpa perlu dicentang manual.</p>
         <div class="grid grid-cols-1 sm:grid-cols-2 gap-1.5">
           ${categories.map(c => `
-            <label class="flex items-center gap-2 bg-white px-2.5 py-1.5 rounded-xl border border-purple-100 text-[10.5px] font-semibold text-slate-700 cursor-pointer">
-              <input type="checkbox" class="nurse-siapkan-tech-chk w-3.5 h-3.5 accent-purple-600" value="${escapeHtml(c.name)}" />
+            <label class="flex items-center gap-2 bg-white px-2.5 py-1.5 rounded-xl border border-purple-200 text-[10.5px] font-semibold text-slate-700 cursor-pointer">
+              <input type="checkbox" checked class="nurse-siapkan-tech-chk w-3.5 h-3.5 accent-purple-600" value="${escapeHtml(c.name)}" />
               <span class="truncate">${escapeHtml(c.name)}</span>
             </label>
           `).join('')}
@@ -1529,7 +1582,63 @@ async function sendNurseRoomAction(unitId, unitName, actionKey, extraDesc = '', 
     return;
   }
 
-  // C. SIAPKAN KAMAR / MINTA DIBERSIHKAN -> Mengarahkan Petugas Kebersihan ke Ceklis Rutin / Standar
+  // C. PERMINTAAN EXTRABED DADAKAN -> Kirim ke Petugas Kebersihan tanpa mengubah status kamar
+  if (actionKey === 'extrabed') {
+    const extraNote = cleanExtra || 'Tambahkan 1 unit extrabed lengkap dengan linen bersih.';
+    const spokenMessage = `Perhatian petugas kebersihan, ada permintaan tambahan extrabed di ${loc.spokenLocation}. ${cleanExtra || ''}`.trim();
+    const unitStamp = `Permintaan Extrabed: ${nurseName} (${jamReq})${cleanExtra ? ' • ' + cleanExtra : ''}`;
+
+    const reqPayload = {
+      unit_id: unitId,
+      unit_name: unitName,
+      inspector_name: nurseName,
+      inspector_role: currentUser?.role || 'perawat',
+      shift: `Permintaan Extrabed • ${jamReq} WIB`,
+      readiness_score: 0,
+      final_status: 'kotor',
+      duration_seconds: 0,
+      checklist_data: [{ item: `Permintaan +Extrabed: ${extraNote}`, checked: true }],
+      notes: composeNotesWithMetadata(
+        nurseName,
+        `Permintaan Extrabed (Dilaporkan oleh ${nurseName})`,
+        extraNote,
+        `${NURSE_REQ_TAG}\n[REQ_TYPE: extrabed]\n${extraNote}`
+      ),
+      photo_room_url: null,
+      photo_toilet_url: null
+    };
+
+    const { data: insertedRows, error: exErr } = await db.from('room_inspections').insert([reqPayload]).select();
+    if (exErr) return alert('Gagal mengirim permintaan extrabed: ' + exErr.message);
+    if (insertedRows?.[0]) {
+      lastKnownReportId = insertedRows[0].id;
+      localStorage.setItem('ck_last_seen_id', insertedRows[0].id);
+      markEventAsSpoken(insertedRows[0].id);
+    }
+
+    const currentUnit = unitsData.find(u => String(u.id) === String(unitId));
+    const currentStatus = currentUnit ? currentUnit.status : 'proses_disiapkan';
+    await db.from('master_units').update({
+      status: currentStatus === 'kosong' ? 'proses_disiapkan' : currentStatus,
+      last_checked_by: unitStamp,
+      last_checked_at: new Date().toISOString()
+    }).eq('id', unitId);
+
+    await dispatchWebPushToRoles(['petugas'], {
+      title: `Permintaan +Extrabed: ${unitName}`,
+      body: spokenMessage,
+      spokenText: spokenMessage,
+      unit_name: unitName,
+      floor: loc.floorClean
+    });
+
+    await logAuditEvent('Permintaan +Extrabed', unitName, extraNote);
+    await loadAllData();
+    alert(`Terkirim! Permintaan +Extrabed untuk ${unitName} sudah diteruskan ke Petugas Kebersihan.`);
+    return;
+  }
+
+  // D. SIAPKAN KAMAR / MINTA DIBERSIHKAN -> Mengarahkan Petugas Kebersihan ke Ceklis Siapkan Kamar
   const isSiapkan = actionKey === 'siapkan';
   const prefixTitle = isSiapkan ? 'Siapkan Kamar' : 'Minta Dibersihkan';
   const dbStatus = isSiapkan ? 'proses_disiapkan' : 'kotor';
@@ -1977,16 +2086,26 @@ function determineCleaningModeForUnit(unitId) {
   const unit = unitsData.find(u => String(u.id) === String(unitId));
   if (!unit) return 'rutin';
   const stamp = String(unit.last_checked_by || '');
-  const latestReq = inspectionsData.find(r =>
-    isNurseRequestRecord(r) && !isCancelledNurseRecord(r) &&
-    (String(r.unit_id) === String(unitId) || normalizeText(r.unit_name) === normalizeText(unit.unit_name))
-  );
 
-  // Pasien Pulang -> Ceklis Pasien Pulang (Setelah Pasien Pulang)
-  if (stamp.startsWith('Pasien Pulang:') || (latestReq && getNurseRequestTypeFromString((latestReq.notes || '') + ' ' + (latestReq.shift || '')).key === 'pulang')) {
+  // Prioritas 1: Cek status stamp terbaru pada kamar
+  if (stamp.startsWith('Siapkan Kamar:') || stamp.startsWith('Permintaan Extrabed:') || stamp.startsWith('Minta Dibersihkan:')) {
+    return 'rutin'; // Mode Siapkan Kamar
+  }
+  if (stamp.startsWith('Pasien Pulang:')) {
+    return 'pulang'; // Mode Pasien Pulang
+  }
+
+  // Prioritas 2: Cari permintaan perawat paling baru berdasarkan created_at
+  const latestReq = inspectionsData
+    .filter(r =>
+      isNurseRequestRecord(r) && !isCancelledNurseRecord(r) &&
+      (String(r.unit_id) === String(unitId) || normalizeText(r.unit_name) === normalizeText(unit.unit_name))
+    )
+    .sort((a, b) => new Date(b.created_at || 0) - new Date(a.created_at || 0))[0];
+
+  if (latestReq && getNurseRequestTypeFromString((latestReq.notes || '') + ' ' + (latestReq.shift || '')).key === 'pulang') {
     return 'pulang';
   }
-  // Siapkan Kamar / Minta Dibersihkan -> Ceklis Pembersihan (Rutin / Standar)
   return 'rutin';
 }
 
@@ -2011,13 +2130,13 @@ function setCleaningMode(mode) {
   if (hint) {
     hint.textContent = activeCleaningMode === 'pulang'
       ? 'Mode Pasien Pulang: Pembersihan menyeluruh pasca pasien pulang. Setelah selesai, kamar kembali berstatus KOSONG.'
-      : 'Mode Rutin / Standar: Persiapan kamar untuk pasien baru atau pembersihan rutin sesuai standar.';
+      : 'Mode Siapkan Kamar: Persiapan kamar untuk pasien baru sesuai standar kebersihan rumah sakit.';
   }
   const label = document.getElementById('checklist-section-label');
   if (label) {
     label.textContent = activeCleaningMode === 'pulang'
       ? '5. Checklist Pasien Pulang (Ceklis Setelah Pasien Pulang)'
-      : '5. Checklist Pembersihan (Rutin / Standar)';
+      : '5. Checklist Siapkan Kamar';
   }
   renderInspectChecklistOnly();
 }
@@ -2039,18 +2158,17 @@ function syncOfficerInspectLanding(forceOpen = false) {
 
   if (board) board.classList.remove('hidden');
 
-  // Jika salah satu sakelar Minta Approve dalam status ON: sembunyikan form manual kecuali sedang merespons tugas masuk
-  if (isAnyApprovalRequired()) {
-    if (forceOpen) officerTaskOpen = true;
-    if (formCard) formCard.classList.toggle('hidden', !officerTaskOpen);
-    if (emptyState) emptyState.classList.toggle('hidden', officerTaskOpen);
-    if (btnCloseForm) btnCloseForm.classList.toggle('hidden', !officerTaskOpen);
-  } else {
-    // Jika sakelar Minta Approve dimatikan (OFF) oleh Manajemen: tampilkan form manual secara penuh
+  // Jika sakelar "Gunakan Permintaan Persiapan Kamar oleh Perawat" OFF -> Petugas boleh langsung isi form secara mandiri
+  if (!useNurseSiapkanRequest || !isAnyApprovalRequired()) {
     officerTaskOpen = true;
     if (formCard) formCard.classList.remove('hidden');
     if (emptyState) emptyState.classList.add('hidden');
     if (btnCloseForm) btnCloseForm.classList.add('hidden');
+  } else {
+    if (forceOpen) officerTaskOpen = true;
+    if (formCard) formCard.classList.toggle('hidden', !officerTaskOpen);
+    if (emptyState) emptyState.classList.toggle('hidden', officerTaskOpen);
+    if (btnCloseForm) btnCloseForm.classList.toggle('hidden', !officerTaskOpen);
   }
 }
 
@@ -2390,6 +2508,12 @@ function renderDashboard() {
               <i data-lucide="bed-double" class="w-3.5 h-3.5"></i>
               <span>Siapkan Kamar</span>
             </button>`;
+    const btnExtrabed = (canSiapkan && hasActiveRequest) ? `
+            <button type="button" onclick="openNurseActionModal('${safeId}', '${safeUnitName}', 'extrabed')"
+              class="nurse-btn py-2 px-2 bg-cyan-600 hover:bg-cyan-700 text-white rounded-xl text-[10.5px] font-extrabold flex items-center justify-center gap-1 shadow-sm">
+              <i data-lucide="plus-circle" class="w-3.5 h-3.5"></i>
+              <span>+ Extrabed</span>
+            </button>` : '';
     const btnBatalkan = (canSiapkan && hasActiveRequest) ? `
             <button type="button" onclick="cancelRoomPreparation('${safeId}', '${safeUnitName}')"
               class="nurse-btn py-2 px-2 bg-rose-600 hover:bg-rose-700 text-white rounded-xl text-[10.5px] font-extrabold flex items-center justify-center gap-1 shadow-sm">
@@ -2417,7 +2541,7 @@ function renderDashboard() {
 
     let actionArea = '';
     if (hasActiveRequest) {
-      const activeBtns = [btnBatalkan, btnPulang, btnDapur, btnTeknisi].filter(Boolean);
+      const activeBtns = [btnExtrabed, btnBatalkan, btnPulang, btnDapur, btnTeknisi].filter(Boolean);
       actionArea = `
         <div class="pt-1.5 border-t border-slate-100 space-y-1.5">
           <p class="dash-action-caption ${busyCaption[2]}">
@@ -2452,9 +2576,15 @@ function renderDashboard() {
 
         ${canApprove ? `
           <div class="grid grid-cols-2 gap-1.5 pt-1">
-            <button type="button" onclick="approveUnitByManagement('${safeId}', '${safeUnitName}')" class="py-2 px-2 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl text-[10.5px] font-extrabold flex items-center justify-center gap-1 shadow-sm">
-              <i data-lucide="check-circle-2" class="w-3.5 h-3.5"></i> Approve Siap
-            </button>
+            ${latestRep ? `
+              <button type="button" onclick="openReportInForm('${escapeHtml(latestRep.id)}')" class="py-2 px-2 bg-indigo-600 hover:bg-indigo-700 text-white rounded-xl text-[10.5px] font-extrabold flex items-center justify-center gap-1 shadow-sm">
+                <i data-lucide="eye" class="w-3.5 h-3.5"></i> Tinjau &amp; Approve
+              </button>
+            ` : `
+              <button type="button" onclick="alert('Menunggu Petugas Kebersihan mengirim laporan checklist terlebih dahulu sebelum dapat ditinjau dan di-approve.')" class="py-2 px-2 bg-slate-200 text-slate-600 rounded-xl text-[10.5px] font-extrabold flex items-center justify-center gap-1">
+                <i data-lucide="hourglass" class="w-3.5 h-3.5"></i> Menunggu Laporan
+              </button>
+            `}
             <button type="button" onclick="requestRevisionByManagement('${safeId}', '${safeUnitName}', '${latestRep ? escapeHtml(latestRep.id) : ''}')" class="py-2 px-2 bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 rounded-xl text-[10.5px] font-extrabold flex items-center justify-center gap-1">
               <i data-lucide="rotate-ccw" class="w-3.5 h-3.5"></i> Perbaiki Ulang
             </button>
@@ -2506,8 +2636,7 @@ function applyNurseDashboardVisibility() {
                     <p class="text-[10.5px] text-slate-500">${escapeHtml(u.last_checked_by || '')}</p>
                   </div>
                   <div class="flex flex-wrap justify-end gap-1.5">
-                    ${rep ? `<button type="button" onclick="openReportInForm('${escapeHtml(rep.id)}')" class="px-2.5 py-1.5 bg-indigo-600 text-white rounded-lg text-[10px] font-extrabold">Cek Form</button>` : ''}
-                    <button type="button" onclick="approveUnitByManagement('${escapeHtml(u.id)}', '${safeUnit}')" class="px-2.5 py-1.5 bg-emerald-600 text-white rounded-lg text-[10px] font-extrabold">Approve</button>
+                    ${rep ? `<button type="button" onclick="openReportInForm('${escapeHtml(rep.id)}')" class="px-2.5 py-1.5 bg-indigo-600 text-white rounded-lg text-[10px] font-extrabold">Tinjau &amp; Approve</button>` : ''}
                     ${hasRolePermission('act_siapkan_kamar') ? `<button type="button" onclick="cancelRoomPreparation('${escapeHtml(u.id)}', '${safeUnit}')" class="px-2.5 py-1.5 bg-rose-600 text-white rounded-lg text-[10px] font-extrabold">Batalkan Kamar</button>` : ''}
                   </div>
                 </div>
@@ -2795,7 +2924,7 @@ function getPendingNurseTaskUnits() {
     const eff = getEffectiveUnitStatus(u);
     if (stamp.startsWith('Panggil Teknisi:')) return false;
     if (eff === 'siap') return false;
-    return stamp.startsWith('Siapkan Kamar:') || stamp.startsWith('Pasien Pulang:') || stamp.startsWith('Minta Dibersihkan:');
+    return stamp.startsWith('Siapkan Kamar:') || stamp.startsWith('Permintaan Extrabed:') || stamp.startsWith('Pasien Pulang:') || stamp.startsWith('Minta Dibersihkan:');
   });
 }
 
@@ -2823,11 +2952,15 @@ function renderOfficerTaskBoard() {
 
   const nurseCards = nurseTaskUnits.map(u => {
     const mode = determineCleaningModeForUnit(u.id);
+    const stampStr = String(u.last_checked_by || '');
+    const isExtrabed = stampStr.startsWith('Permintaan Extrabed:');
     const safeName = escapeHtml(u.unit_name || '');
     const safeId = escapeHtml(u.id);
-    const modeChip = mode === 'pulang'
-      ? '<span class="cleaning-mode-chip bg-orange-100 text-orange-700 border-orange-200">Ceklis Pasien Pulang</span>'
-      : '<span class="cleaning-mode-chip bg-teal-100 text-teal-700 border-teal-200">Ceklis Rutin / Standar</span>';
+    const modeChip = isExtrabed
+      ? '<span class="cleaning-mode-chip bg-cyan-100 text-cyan-800 border-cyan-200">+ Extrabed (Siapkan Kamar)</span>'
+      : (mode === 'pulang'
+        ? '<span class="cleaning-mode-chip bg-orange-100 text-orange-700 border-orange-200">Ceklis Pasien Pulang</span>'
+        : '<span class="cleaning-mode-chip bg-teal-100 text-teal-700 border-teal-200">Siapkan Kamar</span>');
     return `
       <div class="bg-white rounded-2xl p-3 border ${mode === 'pulang' ? 'border-orange-300' : 'border-teal-300'} space-y-2 shadow-xs">
         <div class="flex items-start justify-between gap-2">
@@ -3758,11 +3891,35 @@ async function copyAppInviteLink() {
 // Placeholder & operational helpers for remaining UI interactions
 function populateOfficerDropdown() {
   const sel = document.getElementById('inspect-officer-select');
+  const lockBadge = document.getElementById('reviewer-lock-badge');
   const execSel = document.getElementById('inspect-executor-select');
-  const reviewers = usersData.filter(u => ['perawat', 'manajemen'].includes((u.role || '').toLowerCase()));
   if (sel) {
-    const list = reviewers.length ? reviewers : [{ full_name: 'Perawat Nurse Station', role: 'perawat' }];
-    sel.innerHTML = list.map(u => `<option value="${escapeHtml(u.full_name)}">${escapeHtml(u.full_name)} (${escapeHtml(roleLabel(u.role))})</option>`).join('');
+    let targetRole = null;
+    let lockText = '';
+    if (requireApprovalPerawat && !requireApprovalManajemen) {
+      targetRole = 'perawat';
+      lockText = '🔒 Terkunci: Approval Perawat';
+    } else if (!requireApprovalPerawat && requireApprovalManajemen) {
+      targetRole = 'manajemen';
+      lockText = '🔒 Terkunci: Approval Manajemen';
+    } else if (requireApprovalPerawat && requireApprovalManajemen) {
+      targetRole = 'perawat';
+      lockText = '🔒 Terkunci: Perawat → Manajemen';
+    } else {
+      targetRole = 'none';
+      lockText = '🔒 Approval OFF (Mandiri)';
+    }
+
+    if (targetRole === 'none') {
+      sel.innerHTML = '<option value="Mandiri (Tanpa Approval)">Mandiri (Tanpa Approval)</option>';
+    } else {
+      const filtered = usersData.filter(u => (u.role || '').toLowerCase() === targetRole && u.is_active !== false);
+      const fallbackName = targetRole === 'manajemen' ? 'Manajemen RS' : 'Perawat Nurse Station';
+      const list = filtered.length ? filtered : [{ full_name: fallbackName, role: targetRole }];
+      sel.innerHTML = list.map(u => `<option value="${escapeHtml(u.full_name)}">${escapeHtml(u.full_name)} (${escapeHtml(roleLabel(u.role))})</option>`).join('');
+    }
+    sel.disabled = true;
+    if (lockBadge) lockBadge.textContent = lockText;
   }
   if (execSel && currentUser) {
     execSel.innerHTML = `<option value="${escapeHtml(currentUser.full_name)}">${escapeHtml(currentUser.full_name)}</option>`;
@@ -4045,7 +4202,7 @@ function openMasterEdit(kind, id) {
   } else if (kind === 'item') {
     const meta = parseItemCategoryMeta(rec.category);
     html += masterFieldRow('Nama Item', `<input id="me-name" class="${masterEditInputCls}" maxlength="100" value="${escapeHtml(rec.item_name || '')}" />`);
-    html += masterFieldRow('Jenis Ceklis', `<select id="me-ctype" class="${masterEditInputCls}"><option value="rutin" ${meta.processType === 'rutin' ? 'selected' : ''}>Rutin / Standar</option><option value="pulang" ${meta.processType === 'pulang' ? 'selected' : ''}>Pasien Pulang</option></select>`);
+    html += masterFieldRow('Jenis Ceklis', `<select id="me-ctype" class="${masterEditInputCls}"><option value="rutin" ${meta.processType === 'rutin' ? 'selected' : ''}>Siapkan Kamar</option><option value="pulang" ${meta.processType === 'pulang' ? 'selected' : ''}>Pasien Pulang</option></select>`);
     html += masterFieldRow('Area', `<select id="me-area" class="${masterEditInputCls}">${['Kamar','Toilet','Linen','Sanitasi'].map(a => `<option ${meta.areaLabel === a ? 'selected' : ''}>${a}</option>`).join('')}</select>`);
     html += `<label class="flex items-center gap-2 text-xs font-bold text-slate-700 pt-1"><input type="checkbox" id="me-critical" class="accent-teal-600" ${rec.is_critical ? 'checked' : ''} /> Wajib dicentang sebelum simpan</label>`;
   } else if (kind === 'techitem') {
@@ -4407,7 +4564,7 @@ function renderMasterItems() {
       <div class="master-list-row master-item-row">
         <div class="min-w-0">
           <p class="text-xs font-bold text-slate-800">${escapeHtml(it.item_name)}</p>
-          <span class="master-list-chip ${chipClass}">${meta.processType === 'pulang' ? 'Pasien Pulang' : 'Rutin / Standar'} • ${escapeHtml(meta.areaLabel)}</span>
+          <span class="master-list-chip ${chipClass}">${meta.processType === 'pulang' ? 'Pasien Pulang' : 'Siapkan Kamar'} • ${escapeHtml(meta.areaLabel)}</span>
         </div>
         <div class="shrink-0 flex items-center gap-1.5">
           ${it.is_critical ? '<span class="master-list-chip bg-rose-50 text-rose-600">Wajib</span>' : ''}
@@ -5614,7 +5771,10 @@ function downloadQrImage() {
 }
 function openFirstPendingApproval() {
   const u = unitsData.find(x => ['pending_approval', 'pending_approval_mgmt'].includes(getEffectiveUnitStatus(x)));
-  if (u) approveUnitByManagement(u.id, u.unit_name);
+  if (!u) return;
+  const rep = getLatestInspectionForUnit(u.id, u.unit_name);
+  if (rep) openReportInForm(rep.id);
+  else alert(`Menunggu laporan checklist dari Petugas untuk ${u.unit_name}.`);
 }
 function openReportInForm(reportId) {
   const rep = inspectionsData.find(r => String(r.id) === String(reportId));
