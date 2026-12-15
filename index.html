@@ -1403,8 +1403,15 @@
   <div id="modal-notifications" class="hidden fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-xs flex items-end sm:items-center justify-center p-3">
     <div class="bg-white w-full max-w-md rounded-3xl p-5 shadow-2xl max-h-[82vh] flex flex-col">
       <div class="flex items-center justify-between pb-3 border-b border-slate-100">
-        <h3 class="text-sm font-extrabold text-slate-900">Riwayat Notifikasi Sistem</h3>
+        <h3 class="text-sm font-extrabold text-slate-900">Notifikasi &amp; Suara</h3>
         <button type="button" onclick="closeActiveModal('modal-notifications')" class="p-1.5 rounded-lg bg-slate-100 text-slate-500"><i data-lucide="x" class="w-4 h-4"></i></button>
+      </div>
+      <div class="mt-2.5 p-2.5 rounded-2xl bg-slate-50 border border-slate-200 space-y-2">
+        <p id="notif-drawer-status" class="text-[10.5px] font-bold text-slate-700">Memeriksa status notifikasi...</p>
+        <div class="grid grid-cols-2 gap-1.5">
+          <button type="button" onclick="requestNativeNotificationPermission()" class="py-1.5 px-2.5 bg-teal-600 text-white rounded-xl text-[10.5px] font-extrabold">Aktifkan &amp; Sinkron Push</button>
+          <button type="button" onclick="testNotificationAlert()" class="py-1.5 px-2.5 bg-indigo-600 text-white rounded-xl text-[10.5px] font-extrabold">Tes Suara</button>
+        </div>
       </div>
       <div id="notif-drawer-list" class="overflow-y-auto space-y-2 py-3 flex-1"></div>
     </div>
@@ -1513,7 +1520,7 @@
           <div>
             <span class="text-[9.5px] font-extrabold uppercase tracking-wider text-teal-600">RS Khusus Bedah SS Medika</span>
             <h3 class="text-sm sm:text-base font-extrabold text-slate-900">Tentang Aplikasi Cek Kesiapan Kamar</h3>
-            <p class="text-[10.5px] text-slate-500">Versi Sistem 9.9 • Enterprise Hospital Operations</p>
+            <p class="text-[10.5px] text-slate-500">Versi Sistem 9.9.2 • Enterprise Hospital Operations</p>
           </div>
         </div>
         <button type="button" onclick="closeActiveModal('modal-about')" class="p-1.5 rounded-lg bg-slate-100 text-slate-500"><i data-lucide="x" class="w-4 h-4"></i></button>
@@ -1599,6 +1606,6 @@
     </div>
   </div>
 
-  <script src="app.js?v=9.9"></script>
+  <script src="app.js?v=9.9.2"></script>
 </body>
 </html>

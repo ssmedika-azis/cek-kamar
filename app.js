@@ -4,7 +4,7 @@
 // Pengaturan Hak Akses Role, Sakelar Approval Ganda, & 5 Lapisan Keamanan
 // ============================================================================
 
-const APP_VERSION = '9.9';
+const APP_VERSION = '9.9.2';
 const SUPABASE_URL = 'https://ymxpxrrjxnujygabrhsg.supabase.co';
 const SUPABASE_ANON_KEY = 'sb_publishable_AXcmTZqRh9W-Qs0yoEcUdQ_bxLpar50';
 const AUTH_EMAIL_DOMAIN = '@ssmedika.local';
@@ -433,10 +433,13 @@ let cachedIndoVoice = null;
 function loadIndonesianVoice() {
   if (!('speechSynthesis' in window)) return null;
   const voices = window.speechSynthesis.getVoices() || [];
+  const indoVoices = voices.filter(v =>
+    (v.lang && (v.lang.toLowerCase().includes('id-id') || v.lang.toLowerCase().startsWith('id'))) ||
+    (v.name && v.name.toLowerCase().includes('indonesia'))
+  );
   cachedIndoVoice =
-    voices.find(v => v.lang && v.lang.toLowerCase().includes('id-id')) ||
-    voices.find(v => v.lang && v.lang.toLowerCase().startsWith('id')) ||
-    voices.find(v => v.name && v.name.toLowerCase().includes('indonesia')) ||
+    indoVoices.find(v => v.localService) ||
+    indoVoices[0] ||
     null;
   return cachedIndoVoice;
 }
@@ -622,46 +625,11 @@ function getUnitFloorAndRoomText(unitOrName, unitId = null) {
   return { unitObj, rawName, roomClean, floorRaw, floorClean, spokenLocation };
 }
 
-// Menentukan role mana saja yang berhak mendengar suara notifikasi dari suatu laporan
+// Menentukan role mana saja yang berhak menerima & mendengar notifikasi dari suatu laporan
 function getTargetAudioRolesForReport(report) {
-  if (!report) return [];
-  const notesStr = String(report.notes || '');
-  const shiftStr = String(report.shift || '');
-
-  // 1. Info Pasien Masuk -> Hanya Dapur
-  if (notesStr.includes(DAPUR_INFO_TAG) || notesStr.includes('[REQ_TYPE: dapur]') || shiftStr.startsWith('Info Dapur')) {
-    return ['dapur'];
-  }
-  // 2. Panggil Teknisi / Tugas Teknisi -> Hanya Teknisi
-  if (notesStr.includes('[REQ_TYPE: teknisi]') || shiftStr.startsWith('Panggil Teknisi') || (isRepairRecord(report) && report.final_status !== 'siap')) {
-    return ['teknisi'];
-  }
-  // 3. Siapkan Kamar / Pasien Pulang / Minta Dibersihkan / Revisi Kebersihan -> Petugas Kebersihan (dan Teknisi jika ada item teknisi pada Siapkan Kamar)
-  if (notesStr.includes('[REQ_TYPE: extrabed]') || shiftStr.startsWith('Permintaan Extrabed')) {
-    return ['petugas'];
-  }
-  if (notesStr.includes('[REQ_TYPE: siapkan]') || shiftStr.startsWith('Siapkan Kamar')) {
-    return notesStr.includes('[TEKNISI_ITEMS:') ? ['petugas', 'teknisi'] : ['petugas'];
-  }
-  if (notesStr.includes('[REQ_TYPE: pulang]') || notesStr.includes(CHECKOUT_RECORD_TAG) || shiftStr.startsWith('Pasien Pulang') ||
-      notesStr.includes('[REQ_TYPE: bersihkan]') || shiftStr.startsWith('Minta Dibersihkan') || isRevisionRequested(report)) {
-    return ['petugas'];
-  }
-  // 4. Laporan Selesai / Approval -> Perawat dan/atau Manajemen sesuai sakelar approval
-  if (isRepairRecord(report) && report.final_status === 'siap') {
-    const targets = [];
-    if (requireApprovalPerawat) targets.push('perawat');
-    if (requireApprovalManajemen) targets.push('manajemen');
-    return targets.length ? targets : ['perawat'];
-  }
-  if (isInspectionOfficiallyApproved(report)) {
-    return []; // Sudah selesai disetujui, tidak perlu alarm keras lagi
-  }
-  // Laporan ceklis kamar baru dari Petugas Kebersihan menunggu Approval
-  const targets = [];
-  if (requireApprovalPerawat) targets.push('perawat');
-  if (requireApprovalManajemen) targets.push('manajemen');
-  return targets;
+  if (!report || isCancelledNurseRecord(report)) return [];
+  // Semua bagian akun (Perawat, Petugas, Teknisi, Dapur, Security, Manajemen) menerima notifikasi
+  return [...ALL_ROLE_KEYS];
 }
 
 function shouldCurrentUserHearAlert(report) {
@@ -732,10 +700,11 @@ function getSpokenTextForReport(report) {
 
 async function dispatchWebPushToRoles(targetRoles, payloadData) {
   if (!navigator.onLine || typeof db === 'undefined' || !db.functions) return;
+  const allRoles = Array.from(new Set([...(Array.isArray(targetRoles) ? targetRoles : []), ...ALL_ROLE_KEYS]));
   try {
     await db.functions.invoke(PUSH_EDGE_FUNCTION_NAME, {
       body: {
-        roles: targetRoles,
+        roles: allRoles,
         title: payloadData.title,
         body: payloadData.body,
         spokenText: payloadData.spokenText,
@@ -2459,7 +2428,7 @@ function handleIncomingNewReport(report) {
 
     const spokenText = getSpokenTextForReport(report);
     playNotificationChime(true);
-    speakIndonesianAlert(spokenText);
+    setTimeout(() => speakIndonesianAlert(spokenText), getChimeEnabled() ? 600 : 0);
     if (navigator.vibrate) navigator.vibrate([250, 100, 250]);
     showInAppBanner(report);
     triggerNativePhoneNotification(`Cek Kamar: ${report.unit_name}`, spokenText, report.id);
@@ -2725,12 +2694,19 @@ async function approveReportById(reportId) {
     }).eq('id', targetUnitId);
   }
 
+  const approveLoc = getUnitFloorAndRoomText(rep.unit_name, targetUnitId);
   if (needManajemenNext) {
-    const loc = getUnitFloorAndRoomText(rep.unit_name, targetUnitId);
     await dispatchWebPushToRoles(['manajemen'], {
       title: `Menunggu Approve Manajemen: ${rep.unit_name}`,
-      body: `${loc.spokenLocation} sudah di-approve Perawat dan menunggu persetujuan akhir Manajemen.`,
-      spokenText: `Perhatian manajemen, ${loc.spokenLocation} sudah disetujui perawat dan menunggu approve manajemen.`,
+      body: `${approveLoc.spokenLocation} sudah di-approve Perawat dan menunggu persetujuan akhir Manajemen.`,
+      spokenText: `Perhatian manajemen, ${approveLoc.spokenLocation} sudah disetujui perawat dan menunggu approve manajemen.`,
+      unit_name: rep.unit_name
+    });
+  } else {
+    await dispatchWebPushToRoles(ALL_ROLE_KEYS, {
+      title: `Kamar Siap Pakai: ${rep.unit_name}`,
+      body: `${approveLoc.spokenLocation} sudah di-approve oleh ${approverName} dan berstatus SIAP PAKAI.`,
+      spokenText: `${approveLoc.spokenLocation} sudah di-approve dan berstatus siap pakai.`,
       unit_name: rep.unit_name
     });
   }
@@ -3533,7 +3509,7 @@ function getDefaultTabForCurrentUser() {
   return 'dashboard';
 }
 
-async function switchTab(tabName, fromPopState = false, skipAutoPrefill = false) {
+async function switchTab(tabName, fromPopState = false, skipAutoPrefill = false, allowReviewAccess = false) {
   ensureRepairNavigationAndSection();
   const tabPermMap = {
     dashboard: 'tab_dashboard',
@@ -3544,7 +3520,8 @@ async function switchTab(tabName, fromPopState = false, skipAutoPrefill = false)
     analytics: 'tab_analytics',
     master: 'tab_master'
   };
-  if (tabPermMap[tabName] && !hasRolePermission(tabPermMap[tabName])) {
+  const canOpenForReview = (tabName === 'inspect' && allowReviewAccess && hasRolePermission('act_approve_kamar'));
+  if (tabPermMap[tabName] && !hasRolePermission(tabPermMap[tabName]) && !canOpenForReview) {
     tabName = getDefaultTabForCurrentUser();
   }
 
@@ -3706,6 +3683,16 @@ window.addEventListener('DOMContentLoaded', async () => {
   initNotificationSettingsUI();
   window.addEventListener('online', updateNetworkStatus);
   window.addEventListener('offline', updateNetworkStatus);
+  document.addEventListener('visibilitychange', async () => {
+    if (document.visibilityState === 'visible' && currentUser && navigator.onLine) {
+      const { data } = await db.from('room_inspections').select('*').order('created_at', { ascending: false }).limit(1);
+      if (data && data[0] && data[0].id !== lastKnownReportId) {
+        handleIncomingNewReport(data[0]);
+      } else {
+        loadAllData();
+      }
+    }
+  });
 
   try {
     const { data: { session } } = await db.auth.getSession();
@@ -5633,18 +5620,22 @@ function updateNotificationPermissionUI() {
     if (dot) dot.classList.add('hidden');
     return;
   }
+  const drawerStatus = document.getElementById('notif-drawer-status');
   const perm = Notification.permission;
   if (perm === 'granted') {
-    if (lbl) lbl.textContent = 'Notifikasi aktif ✅ Suara dan peringatan tugas siap berbunyi sesuai role Anda.';
+    if (lbl) lbl.textContent = 'Notifikasi aktif ✅ Suara dan peringatan siap berbunyi untuk akun Anda.';
+    if (drawerStatus) drawerStatus.textContent = 'Izin notifikasi aktif ✅';
     if (bar) bar.classList.add('hidden');
     if (dot) dot.className = 'absolute bottom-0.5 right-0.5 w-2 h-2 rounded-full bg-emerald-500 ring-1 ring-white';
     if (btn) btn.textContent = 'Notifikasi Aktif ✅';
   } else if (perm === 'denied') {
     if (lbl) lbl.textContent = 'Izin notifikasi diblokir di pengaturan browser. Aktifkan izin notifikasi di setelan situs browser Anda.';
+    if (drawerStatus) drawerStatus.textContent = 'Izin notifikasi diblokir browser ⚠️';
     if (bar) bar.classList.add('hidden');
     if (dot) dot.className = 'absolute bottom-0.5 right-0.5 w-2 h-2 rounded-full bg-rose-500 ring-1 ring-white';
   } else {
-    if (lbl) lbl.textContent = 'Notifikasi belum diaktifkan. Ketuk tombol di bawah agar peringatan tugas muncul & bersuara.';
+    if (lbl) lbl.textContent = 'Notifikasi belum diaktifkan. Ketuk tombol di bawah agar peringatan muncul & bersuara.';
+    if (drawerStatus) drawerStatus.textContent = 'Notifikasi belum diaktifkan — ketuk Aktifkan.';
     if (bar) bar.classList.remove('hidden');
     if (dot) dot.className = 'absolute bottom-0.5 right-0.5 w-2 h-2 rounded-full bg-amber-400 ring-1 ring-white';
   }
@@ -5700,7 +5691,7 @@ async function ensurePushSubscription(showStatus = false) {
       sub = await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: urlBase64ToUint8Array(VAPID_PUBLIC_KEY) });
     }
     const json = sub.toJSON();
-    await db.from('push_subscriptions').upsert({
+    const { error: upsertErr } = await db.from('push_subscriptions').upsert({
       endpoint: sub.endpoint,
       p256dh: json.keys?.p256dh || '',
       auth: json.keys?.auth || '',
@@ -5708,12 +5699,25 @@ async function ensurePushSubscription(showStatus = false) {
       role: currentUser?.role || '',
       updated_at: new Date().toISOString()
     }, { onConflict: 'endpoint' });
+    if (upsertErr) throw upsertErr;
     if (showStatus) {
       const lbl = document.getElementById('push-status-label');
-      if (lbl) { lbl.classList.remove('hidden'); lbl.textContent = 'Push notifikasi latar belakang aktif ✅'; }
+      if (lbl) {
+        lbl.className = 'text-[10.5px] text-emerald-700 font-bold';
+        lbl.textContent = 'Push notifikasi latar belakang aktif & tersinkron ke server ✅';
+      }
     }
     return sub;
-  } catch (e) { return null; }
+  } catch (e) {
+    if (showStatus) {
+      const lbl = document.getElementById('push-status-label');
+      if (lbl) {
+        lbl.className = 'text-[10.5px] text-rose-600 font-bold';
+        lbl.textContent = 'Gagal sinkron Push Latar: ' + (e?.message || e);
+      }
+    }
+    return null;
+  }
 }
 async function enableBackgroundPush() { await requestNativeNotificationPermission(); }
 async function triggerNativePhoneNotification(title, body, reportId) {
@@ -5721,7 +5725,7 @@ async function triggerNativePhoneNotification(title, body, reportId) {
   try {
     const reg = await navigator.serviceWorker.getRegistration();
     if (reg?.showNotification) {
-      await reg.showNotification(title, { body, icon: './192x192.png', tag: 'ck-' + (reportId || Date.now()), renotify: false });
+      await reg.showNotification(title, { body, icon: './192x192.png', badge: './192x192.png', tag: 'ck-' + (reportId || Date.now()), renotify: true, requireInteraction: true, vibrate: [300, 100, 300, 100, 300] });
     }
   } catch (e) {}
 }
@@ -5814,11 +5818,15 @@ function openFirstPendingApproval() {
   if (rep) openReportInForm(rep.id);
   else alert(`Menunggu laporan checklist dari Petugas untuk ${u.unit_name}.`);
 }
-function openReportInForm(reportId) {
+async function openReportInForm(reportId) {
   const rep = inspectionsData.find(r => String(r.id) === String(reportId));
-  if (!rep) return;
-  switchTab('inspect', false, true);
+  if (!rep) return alert('Data laporan untuk ditinjau tidak ditemukan. Silakan tekan Refresh.');
+  await switchTab('inspect', false, true, true);
   if (isPetugasRole()) syncOfficerInspectLanding(true);
+  else {
+    document.getElementById('inspect-form-card')?.classList.remove('hidden');
+    document.getElementById('officer-empty-state')?.classList.add('hidden');
+  }
   activeReviewReportId = rep.id;
   const unitSel = document.getElementById('inspect-unit');
   if (unitSel && rep.unit_id) unitSel.value = rep.unit_id;
@@ -5879,6 +5887,9 @@ function openReportInForm(reportId) {
   }
   document.getElementById('btn-direct-approve-form')?.classList.toggle('hidden', !hasRolePermission('act_approve_kamar'));
   document.getElementById('btn-officer-confirm-clean')?.classList.toggle('hidden', !isPetugasRole());
+  document.getElementById('prefill-checklist-summary-box')?.classList.remove('hidden');
+  window.scrollTo({ top: 0, behavior: 'smooth' });
+  if (window.lucide) lucide.createIcons();
 }
 
 function loadExistingInspectionToForm(unitId) {

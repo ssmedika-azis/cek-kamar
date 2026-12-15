@@ -1,9 +1,9 @@
-// Service Worker v9.9 — Cek Kesiapan Kamar RS Khusus Bedah SS Medika
-const CACHE_NAME = 'cek-kamar-ssmedika-v9.9';
+// Service Worker v9.9.2 — Cek Kesiapan Kamar RS Khusus Bedah SS Medika
+const CACHE_NAME = 'cek-kamar-ssmedika-v9.9.2';
 const STATIC_ASSETS = [
   './',
   './index.html',
-  './app.js?v=9.7',
+  './app.js?v=9.9.2',
   './manifest.json',
   './192x192.png',
   './512x512.png'
@@ -60,7 +60,9 @@ self.addEventListener('push', (event) => {
         icon: './192x192.png',
         badge: './192x192.png',
         tag,
-        renotify: false,
+        renotify: true,
+        requireInteraction: true,
+        vibrate: [300, 100, 300, 100, 300],
         data: { url: payload.url || './', roles }
       }),
       self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then((clients) => {
