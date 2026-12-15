@@ -4,7 +4,7 @@
 // Pengaturan Hak Akses Role, Sakelar Approval Ganda, & 5 Lapisan Keamanan
 // ============================================================================
 
-const APP_VERSION = '9.9.5';
+const APP_VERSION = '9.9.6';
 const SUPABASE_URL = 'https://ymxpxrrjxnujygabrhsg.supabase.co';
 const SUPABASE_ANON_KEY = 'sb_publishable_AXcmTZqRh9W-Qs0yoEcUdQ_bxLpar50';
 const AUTH_EMAIL_DOMAIN = '@ssmedika.local';
@@ -2620,10 +2620,10 @@ function getReportEventKey(report) {
   return `${report.id}_${report.final_status || ''}_${String(report.shift || '').slice(0, 25)}_${String(report.notes || '').slice(0, 45)}_${report.created_at || ''}`;
 }
 
-function handleIncomingNewReport(report) {
+function handleIncomingNewReport(report, skipReload = false) {
   if (!report || !report.id) return;
   if (isCancelledNurseRecord(report)) {
-    loadAllData();
+    if (!skipReload) loadAllData();
     return;
   }
 
@@ -2650,7 +2650,7 @@ function handleIncomingNewReport(report) {
     triggerNativePhoneNotification(`Cek Kamar: ${report.unit_name}`, spokenText, report.id);
   }
 
-  loadAllData();
+  if (!skipReload) loadAllData();
 }
 
 // ==================== DASHBOARD & KARTU KAMAR ====================
@@ -2746,10 +2746,14 @@ function renderDashboard() {
     { key: 'maintenance', label: 'Maintenance', count: countMatches(s => s === 'maintenance' || s === 'perlu_perbaikan') }
   ];
   if (filterBar) {
-    filterBar.innerHTML = filterDefs.map(f => {
+    const nextFilterHtml = filterDefs.map(f => {
       const isActive = activeDashboardStatusFilter === f.key;
       return `<button type="button" onclick="setDashboardStatusFilter('${f.key}')" class="shrink-0 px-3 py-1.5 rounded-full text-[10.5px] font-extrabold border transition ${isActive ? 'bg-teal-600 text-white border-teal-600 shadow-sm' : 'bg-white text-slate-600 border-slate-200 hover:bg-slate-50'}">${f.label} <span class="ml-0.5 opacity-80">(${f.count})</span></button>`;
     }).join('');
+    if (filterBar._lastHtml !== nextFilterHtml) {
+      filterBar._lastHtml = nextFilterHtml;
+      filterBar.innerHTML = nextFilterHtml;
+    }
   }
 
   const grid = document.getElementById('dashboard-unit-grid');
@@ -2773,7 +2777,7 @@ function renderDashboard() {
     return;
   }
 
-  grid.innerHTML = filteredUnits.map((u) => {
+  const nextGridHtml = filteredUnits.map((u) => {
     const eff = getEffectiveUnitStatus(u);
     const latestRep = getLatestInspectionForUnit(u.id, u.unit_name);
     const safeUnitName = escapeHtml(u.unit_name || '');
@@ -2809,7 +2813,7 @@ function renderDashboard() {
     const needsRepair = ['perlu_perbaikan', 'maintenance'].includes(eff);
 
     const busyCaptionMap = {
-      proses_disiapkan: ['loader-pinwheel', 'Sedang dalam persiapan kamar', 'text-sky-700'],
+      proses_disiapkan: ['clock', 'Sedang dalam persiapan kamar', 'text-sky-700'],
       pending_approval: ['hourglass', 'Menunggu approve Perawat', 'text-indigo-700'],
       pending_approval_mgmt: ['hourglass', 'Menunggu approve Manajemen', 'text-teal-700'],
       siap: ['check-circle-2', 'Kamar siap / terisi pasien', 'text-emerald-700']
@@ -2889,7 +2893,7 @@ function renderDashboard() {
     }
 
     return `
-      <div class="glass-card rounded-3xl p-4 shadow-sm border ${st.border} space-y-3 card-rise">
+      <div class="glass-card rounded-3xl p-4 shadow-sm border ${st.border} space-y-3">
         <div class="flex items-start justify-between gap-2">
           <div class="min-w-0">
             <div class="flex items-center gap-1.5">
@@ -2923,7 +2927,11 @@ function renderDashboard() {
       </div>
     `;
   }).join('');
-  lucide.createIcons();
+  if (grid._lastHtml !== nextGridHtml) {
+    grid._lastHtml = nextGridHtml;
+    grid.innerHTML = nextGridHtml;
+    lucide.createIcons();
+  }
 }
 
 function applyNurseDashboardVisibility() {
@@ -4094,7 +4102,28 @@ window.addEventListener('DOMContentLoaded', async () => {
 });
 
 // ==================== DATA LOADER ====================
+let _loadAllInFlight = null;
+let _loadAllPending = false;
+let _defaultDataEnsured = false;
+
 async function loadAllData() {
+  if (_loadAllInFlight) {
+    _loadAllPending = true;
+    return _loadAllInFlight;
+  }
+  _loadAllInFlight = _runLoadAllData();
+  try {
+    await _loadAllInFlight;
+  } finally {
+    _loadAllInFlight = null;
+    if (_loadAllPending) {
+      _loadAllPending = false;
+      return loadAllData();
+    }
+  }
+}
+
+async function _runLoadAllData() {
   const [uRes, iRes, insRes, usrRes, audRes] = await Promise.all([
     db.from('master_units').select('*').order('unit_code', { ascending: true }),
     db.from('master_items').select('*').order('created_at', { ascending: true }),
@@ -4109,7 +4138,7 @@ async function loadAllData() {
   usersData = usrRes.data || [];
   auditLogsData = audRes?.data || [];
 
-  await ensureDefaultDataInDb();
+  if (!_defaultDataEnsured) { await ensureDefaultDataInDb(); _defaultDataEnsured = true; }
   syncSystemConfigFromItems();
   rebuildShiftsFromItems();
   configureNavigationByRole();
@@ -4197,7 +4226,8 @@ async function pollLatestReports(forceRefreshAll = false) {
       .reverse();
 
     if (freshEvents.length > 0) {
-      freshEvents.forEach(r => handleIncomingNewReport(r));
+      freshEvents.forEach(r => handleIncomingNewReport(r, true));
+      await loadAllData();
     } else if (forceRefreshAll) {
       loadAllData();
     }
