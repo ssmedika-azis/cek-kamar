@@ -4,7 +4,7 @@
 // Pengaturan Hak Akses Role, Sakelar Approval Ganda, & 5 Lapisan Keamanan
 // ============================================================================
 
-const APP_VERSION = '9.9.2';
+const APP_VERSION = '9.9.3';
 const SUPABASE_URL = 'https://ymxpxrrjxnujygabrhsg.supabase.co';
 const SUPABASE_ANON_KEY = 'sb_publishable_AXcmTZqRh9W-Qs0yoEcUdQ_bxLpar50';
 const AUTH_EMAIL_DOMAIN = '@ssmedika.local';
@@ -490,6 +490,7 @@ function initNotificationSettingsUI() {
   updateTtsRateLabel();
 }
 
+let _ttsWatchdogTimer = null;
 function speakIndonesianAlert(text, allowFallbackRetry = true) {
   if (!getTtsEnabled()) return;
   if (!text || !('speechSynthesis' in window)) return;
@@ -498,10 +499,13 @@ function speakIndonesianAlert(text, allowFallbackRetry = true) {
     if (synth.paused) synth.resume();
 
     const wasBusy = synth.speaking || synth.pending;
-    if (wasBusy) synth.cancel();
+    if (wasBusy) {
+      try { synth.cancel(); } catch (e) {}
+    }
 
     const voice = allowFallbackRetry ? (cachedIndoVoice || loadIndonesianVoice()) : null;
     const utter = new SpeechSynthesisUtterance(String(text));
+    window._activeUtterance = utter;
     utter.lang = 'id-ID';
     if (voice) utter.voice = voice;
     utter.rate = getTtsRate();
@@ -511,20 +515,38 @@ function speakIndonesianAlert(text, allowFallbackRetry = true) {
     let keepAlive = setInterval(() => {
       if (!synth.speaking) clearInterval(keepAlive);
       else if (synth.paused) synth.resume();
-    }, 3000);
+    }, 2500);
 
-    utter.onend = () => clearInterval(keepAlive);
+    clearTimeout(_ttsWatchdogTimer);
+    _ttsWatchdogTimer = setTimeout(() => {
+      clearInterval(keepAlive);
+    }, 15000);
+
+    utter.onend = () => {
+      clearInterval(keepAlive);
+      clearTimeout(_ttsWatchdogTimer);
+      window._activeUtterance = null;
+    };
     utter.onerror = () => {
       clearInterval(keepAlive);
+      clearTimeout(_ttsWatchdogTimer);
+      window._activeUtterance = null;
       if (allowFallbackRetry && voice) {
-        speakIndonesianAlert(text, false);
+        setTimeout(() => speakIndonesianAlert(text, false), 120);
       }
     };
 
+    const doSpeak = () => {
+      try {
+        if (synth.paused) synth.resume();
+        synth.speak(utter);
+      } catch (e) {}
+    };
+
     if (wasBusy) {
-      setTimeout(() => { try { synth.speak(utter); } catch (e) {} }, 60);
+      setTimeout(doSpeak, 140);
     } else {
-      synth.speak(utter);
+      doSpeak();
     }
   } catch (e) {}
 }
@@ -557,7 +579,10 @@ function unlockSpeechAudio(withVoiceTest = false) {
 ['click', 'touchstart'].forEach((evt) => {
   window.addEventListener(evt, () => {
     if (!audioUnlockedByUser) unlockSpeechAudio(false);
-  }, { once: true, passive: true });
+    else if ('speechSynthesis' in window && window.speechSynthesis.paused) {
+      try { window.speechSynthesis.resume(); } catch (e) {}
+    }
+  }, { passive: true });
 });
 
 if ('serviceWorker' in navigator) {
@@ -678,7 +703,7 @@ function getSpokenTextForReport(report) {
     return `Perhatian petugas kebersihan, ${loc.spokenLocation} minta dibersihkan. ${cleanExtra || meta.feedbackDetail || ''}`;
   }
   if (notesStr.includes('[REQ_TYPE: pulang]') || notesStr.includes(CHECKOUT_RECORD_TAG) || shiftStr.startsWith('Pasien Pulang')) {
-    return `Perhatian petugas kebersihan, pasien ${loc.spokenLocation} sudah pulang. Segera bersihkan kamar dengan ceklis pasien pulang.`;
+    return `Perhatian petugas kebersihan dan bagian dapur, pasien ${loc.spokenLocation} sudah pulang. Dapur tidak perlu menyiapkan makanan lagi dan harap bereskan bekas makan. Petugas segera bersihkan kamar.`;
   }
   if (isRepairRecord(report)) {
     const detail = cleanExtra || meta.feedbackDetail || 'pengecekan fasilitas';
@@ -1510,7 +1535,7 @@ async function sendNurseRoomAction(unitId, unitName, actionKey, extraDesc = '', 
     if (insertedRepair?.[0]) {
       lastKnownReportId = insertedRepair[0].id;
       localStorage.setItem('ck_last_seen_id', insertedRepair[0].id);
-      markEventAsSpoken(insertedRepair[0].id); // Pengirim tidak perlu mendengar alarm sendiri
+      markEventAsSpoken(getReportEventKey(insertedRepair[0])); // Pengirim tidak perlu mendengar alarm sendiri
     }
 
     await db.from('master_units').update({
@@ -1547,7 +1572,7 @@ async function sendNurseRoomAction(unitId, unitName, actionKey, extraDesc = '', 
 
     if (error) return alert('Gagal memperbarui status pasien pulang: ' + error.message);
 
-    const spokenMessage = `Perhatian petugas kebersihan, pasien ${loc.spokenLocation} sudah pulang. Segera bersihkan menggunakan ceklis pasien pulang.`;
+    const spokenMessage = `Perhatian petugas kebersihan dan bagian dapur, pasien ${loc.spokenLocation} sudah pulang. Dapur tidak perlu menyiapkan makanan lagi dan harap bereskan bekas makan.`;
     const reqPayload = {
       unit_id: unitId,
       unit_name: unitName,
@@ -1572,7 +1597,7 @@ async function sendNurseRoomAction(unitId, unitName, actionKey, extraDesc = '', 
     if (insertedRows?.[0]) {
       lastKnownReportId = insertedRows[0].id;
       localStorage.setItem('ck_last_seen_id', insertedRows[0].id);
-      markEventAsSpoken(insertedRows[0].id);
+      markEventAsSpoken(getReportEventKey(insertedRows[0]));
     }
 
     await dispatchWebPushToRoles(['petugas'], {
@@ -1620,7 +1645,7 @@ async function sendNurseRoomAction(unitId, unitName, actionKey, extraDesc = '', 
     if (insertedRows?.[0]) {
       lastKnownReportId = insertedRows[0].id;
       localStorage.setItem('ck_last_seen_id', insertedRows[0].id);
-      markEventAsSpoken(insertedRows[0].id);
+      markEventAsSpoken(getReportEventKey(insertedRows[0]));
     }
 
     const currentUnit = unitsData.find(u => String(u.id) === String(unitId));
@@ -1696,7 +1721,7 @@ async function sendNurseRoomAction(unitId, unitName, actionKey, extraDesc = '', 
   if (insertedRows?.[0]) {
     lastKnownReportId = insertedRows[0].id;
     localStorage.setItem('ck_last_seen_id', insertedRows[0].id);
-    markEventAsSpoken(insertedRows[0].id);
+    markEventAsSpoken(getReportEventKey(insertedRows[0]));
   }
 
   // Jika Siapkan Kamar menyertakan tugas pengecekan teknisi, buat tiket teknisi & kirim push khusus ke Teknisi
@@ -1863,7 +1888,7 @@ async function submitNurseDapurInfo() {
   if (inserted?.[0]) {
     lastKnownReportId = inserted[0].id;
     localStorage.setItem('ck_last_seen_id', inserted[0].id);
-    markEventAsSpoken(inserted[0].id);
+    markEventAsSpoken(getReportEventKey(inserted[0]));
   }
 
   await dispatchWebPushToRoles(['dapur'], {
@@ -1894,6 +1919,63 @@ function getLatestDapurInfoForUnit(unitId, unitName = '') {
   return latest;
 }
 
+const DAPUR_CLEARED_TAG = '[DAPUR_CLEARED]';
+
+function getLatestCheckoutForDapur(unitId, unitName) {
+  const unitCheckouts = inspectionsData.filter(r =>
+    !isCancelledNurseRecord(r) &&
+    (String(r.unit_id) === String(unitId) || normalizeText(r.unit_name) === normalizeText(unitName)) &&
+    (String(r.notes || '').includes('[REQ_TYPE: pulang]') || String(r.notes || '').includes(CHECKOUT_RECORD_TAG) || String(r.shift || '').startsWith('Pasien Pulang'))
+  );
+  if (unitCheckouts.length === 0) return null;
+  const latestPulang = unitCheckouts[0];
+  const pulangTime = new Date(latestPulang.created_at || 0).getTime();
+
+  const newerCycle = inspectionsData.find(r => {
+    if (isCancelledNurseRecord(r)) return false;
+    if (!(String(r.unit_id) === String(unitId) || normalizeText(r.unit_name) === normalizeText(unitName))) return false;
+    const t = new Date(r.created_at || 0).getTime();
+    if (t <= pulangTime) return false;
+    const ns = String(r.notes || '');
+    const sh = String(r.shift || '');
+    return ns.includes(DAPUR_INFO_TAG) || ns.includes('[REQ_TYPE: dapur]') || ns.includes('[REQ_TYPE: siapkan]') || sh.startsWith('Siapkan Kamar') || isInspectionOfficiallyApproved(r);
+  });
+  if (newerCycle) return null;
+
+  const alreadyCleared = inspectionsData.find(r => {
+    if (!(String(r.unit_id) === String(unitId) || normalizeText(r.unit_name) === normalizeText(unitName))) return false;
+    const t = new Date(r.created_at || 0).getTime();
+    return t > pulangTime && String(r.notes || '').includes(DAPUR_CLEARED_TAG);
+  });
+  if (alreadyCleared) return null;
+
+  return latestPulang;
+}
+
+async function markDapurMealwareCleared(unitId, unitName) {
+  const staffName = currentUser?.full_name || 'Petugas Dapur';
+  const { data: inserted, error } = await db.from('room_inspections').insert([{
+    unit_id: unitId,
+    unit_name: unitName,
+    inspector_name: staffName,
+    inspector_role: currentUser?.role || 'dapur',
+    shift: 'Bereskan Alat Makan • Selesai',
+    readiness_score: 100,
+    final_status: 'siap',
+    duration_seconds: 0,
+    checklist_data: [{ item: 'Bekas makanan & alat makan pasien pulang sudah dibereskan Dapur', checked: true }],
+    notes: composeNotesWithMetadata(staffName, 'Alat Makan Dibereskan', unitName, `${DAPUR_CLEARED_TAG}
+Bekas makan pasien pulang sudah dibereskan oleh ${staffName}.`),
+    photo_room_url: null,
+    photo_toilet_url: null
+  }]).select();
+  if (error) return alert('Gagal mencatat status bereskan alat makan: ' + error.message);
+  if (inserted?.[0]) markEventAsSpoken(getReportEventKey(inserted[0]));
+  await logAuditEvent('Bereskan Alat Makan Dapur', unitName, `Oleh ${staffName}`);
+  await loadAllData();
+  alert(`Terima kasih! Bekas makan di ${unitName} sudah ditandai beres.`);
+}
+
 function getTodayDapurMealsForUnit(unitId, unitName = '') {
   const todayYmd = getLocalYmdFromDate(new Date());
   return inspectionsData.filter(r =>
@@ -1908,15 +1990,17 @@ function renderDapurDashboard() {
   const navBadge = document.getElementById('dapur-nav-badge');
   if (!listEl) return;
 
-  // Tampilkan HANYA kamar yang terisi (siap/terisi) DAN kamar yang dijadwalkan masuk oleh perawat (proses_disiapkan / ada Info Dapur)
+  // Tampilkan kamar terisi, kamar jadwal masuk, DAN kamar pasien pulang yang alat makannya belum dibereskan
   const activeDapurRooms = unitsData.filter(u => {
     const eff = getEffectiveUnitStatus(u);
     const hasDapurSchedule = Boolean(getLatestDapurInfoForUnit(u.id, u.unit_name));
-    return eff === 'siap' || eff === 'proses_disiapkan' || hasDapurSchedule;
+    const hasPendingPulang = Boolean(getLatestCheckoutForDapur(u.id, u.unit_name));
+    return eff === 'siap' || eff === 'proses_disiapkan' || hasDapurSchedule || hasPendingPulang;
   });
 
   const terisiCount = activeDapurRooms.filter(u => getEffectiveUnitStatus(u) === 'siap').length;
   const masukCount = activeDapurRooms.filter(u => Boolean(getLatestDapurInfoForUnit(u.id, u.unit_name))).length;
+  const pulangCount = activeDapurRooms.filter(u => Boolean(getLatestCheckoutForDapur(u.id, u.unit_name))).length;
   const todayYmd = getLocalYmdFromDate(new Date());
   const disajikanCount = inspectionsData.filter(r => isDapurMealRecord(r) && r.created_at && getLocalYmd(r.created_at) === todayYmd).length;
 
@@ -1926,16 +2010,17 @@ function renderDapurDashboard() {
   if (elTerisi) elTerisi.textContent = terisiCount;
   if (elMasuk) elMasuk.textContent = masukCount;
   if (elDisajikan) elDisajikan.textContent = disajikanCount;
-  if (navBadge) navBadge.classList.toggle('hidden', masukCount === 0);
+  if (navBadge) navBadge.classList.toggle('hidden', (masukCount + pulangCount) === 0);
 
   if (activeDapurRooms.length === 0) {
-    listEl.innerHTML = '<div class="glass-card rounded-3xl p-6 text-center text-xs text-slate-400">Belum ada kamar terisi atau jadwal pasien masuk dari Perawat saat ini.</div>';
+    listEl.innerHTML = '<div class="glass-card rounded-3xl p-6 text-center text-xs text-slate-400">Belum ada kamar terisi, jadwal pasien masuk, atau pasien pulang saat ini.</div>';
     return;
   }
 
   listEl.innerHTML = activeDapurRooms.map(u => {
     const eff = getEffectiveUnitStatus(u);
     const dapurInfo = getLatestDapurInfoForUnit(u.id, u.unit_name);
+    const pulangInfo = getLatestCheckoutForDapur(u.id, u.unit_name);
     const mealsToday = getTodayDapurMealsForUnit(u.id, u.unit_name);
     const jamMatch = dapurInfo ? String(dapurInfo.notes || '').match(/\[JAM_MASUK:\s*([^\]]+)\]/i) : null;
     const jamMasuk = jamMatch ? jamMatch[1] : (eff === 'siap' ? 'Sudah Terisi' : 'Menunggu Konfirmasi');
@@ -1961,6 +2046,19 @@ function renderDapurDashboard() {
             ${eff === 'siap' ? 'TERISI PASIEN' : 'JADWAL MASUK'}
           </span>
         </div>
+
+        ${pulangInfo ? `
+          <div class="rounded-2xl bg-rose-50 border-2 border-rose-300 p-3 space-y-2">
+            <div>
+              <span class="text-[9.5px] font-extrabold uppercase px-2 py-0.5 rounded-full bg-rose-600 text-white">PASIEN SUDAH PULANG</span>
+              <p class="text-[11.5px] font-extrabold text-rose-950 mt-1">Tidak perlu menyiapkan makanan lagi untuk kamar ini.</p>
+              <p class="text-[11px] text-rose-800">Harap segera bereskan bekas makan / alat makan dari kamar.</p>
+            </div>
+            <button type="button" onclick="markDapurMealwareCleared('${safeId}', '${safeUnit}')" class="w-full py-2 bg-rose-600 hover:bg-rose-700 text-white rounded-xl text-[11px] font-extrabold shadow-sm">
+              🍽️ Bekas Makan Sudah Dibereskan
+            </button>
+          </div>
+        ` : ''}
 
         <!-- Pencatatan / Jadwal Jam Penyajian Makanan -->
         <div class="rounded-2xl bg-amber-50/70 border border-amber-200 p-3 space-y-2">
@@ -2026,7 +2124,7 @@ async function recordDapurMealServed(unitId, unitName) {
 
   const { data: inserted, error } = await db.from('room_inspections').insert([payload]).select();
   if (error) return alert('Gagal mencatat penyajian makanan: ' + error.message);
-  if (inserted?.[0]) markEventAsSpoken(inserted[0].id);
+  if (inserted?.[0]) markEventAsSpoken(getReportEventKey(inserted[0]));
 
   await logAuditEvent('Penyajian Makanan Dapur', unitName, `${mealSession} pukul ${mealTime} WIB oleh ${staffName}`);
   await loadAllData();
@@ -2211,6 +2309,13 @@ function syncTeknisiFormVisibility(forceOpen = false) {
   }
 }
 
+function openManualTeknisiForm() {
+  resetRepairForm();
+  teknisiFormOpen = true;
+  syncTeknisiFormVisibility(true);
+  window.scrollTo({ top: 0, behavior: 'smooth' });
+}
+
 function closeTeknisiTaskForm() {
   teknisiFormOpen = false;
   resetRepairForm();
@@ -2336,7 +2441,7 @@ async function processInspectionSubmit(alsoSendWa = false) {
         savedRecord = insertedRows[0];
         lastKnownReportId = savedRecord.id;
         localStorage.setItem('ck_last_seen_id', savedRecord.id);
-        markEventAsSpoken(savedRecord.id);
+        markEventAsSpoken(getReportEventKey(savedRecord));
       }
       await db.from('master_units').update({
         status: dbUnitStatus,
@@ -2403,6 +2508,11 @@ document.getElementById('inspection-form')?.addEventListener('submit', async (e)
 });
 
 // ==================== INCOMING REALTIME HANDLER (SUARA 1X SAJA & SESUAI ROLE) ====================
+function getReportEventKey(report) {
+  if (!report || !report.id) return '';
+  return `${report.id}_${report.final_status || ''}_${String(report.shift || '').slice(0, 25)}_${String(report.notes || '').slice(0, 45)}_${report.created_at || ''}`;
+}
+
 function handleIncomingNewReport(report) {
   if (!report || !report.id) return;
   if (isCancelledNurseRecord(report)) {
@@ -2410,15 +2520,14 @@ function handleIncomingNewReport(report) {
     return;
   }
 
-  const eventKey = `${report.id}_${report.final_status}_${String(report.shift || '').slice(0, 20)}`;
-  const alreadySpoken = spokenEventIds.has(eventKey) || spokenEventIds.has(String(report.id));
+  const eventKey = getReportEventKey(report);
+  const alreadySpoken = spokenEventIds.has(eventKey);
 
   lastKnownReportId = report.id;
   localStorage.setItem('ck_last_seen_id', report.id);
 
   if (!alreadySpoken && shouldCurrentUserHearAlert(report)) {
     markEventAsSpoken(eventKey);
-    markEventAsSpoken(String(report.id));
 
     unreadNotifCount++;
     const badge = document.getElementById('notif-unread-badge');
@@ -3083,12 +3192,15 @@ function ensureRepairNavigationAndSection() {
         <i data-lucide="wrench" class="w-7 h-7 shrink-0 opacity-90"></i>
       </div>
 
-      <div id="teknisi-empty-manual-notice" class="hidden glass-card rounded-3xl p-5 text-center space-y-2 border border-purple-200">
+      <div id="teknisi-empty-manual-notice" class="hidden glass-card rounded-3xl p-5 text-center space-y-2.5 border border-purple-200">
         <div class="w-11 h-11 mx-auto rounded-2xl bg-purple-50 text-purple-600 flex items-center justify-center">
           <i data-lucide="wrench" class="w-6 h-6"></i>
         </div>
         <h3 class="text-sm font-extrabold text-slate-900">Mode Respons Tugas Teknisi Aktif</h3>
-        <p class="text-[11px] text-slate-500 leading-relaxed">Form pengajuan manual <strong>Perbaikan</strong> disembunyikan selama sakelar <strong>Minta Approve</strong> dalam status <strong>ON</strong>. Silakan pilih dan kerjakan daftar tugas perbaikan yang masuk di bawah ini.</p>
+        <p class="text-[11px] text-slate-500 leading-relaxed">Pilih tugas perbaikan yang masuk di daftar bawah, atau buka form secara manual jika ingin melaporkan temuan perbaikan baru.</p>
+        <button type="button" onclick="openManualTeknisiForm()" class="px-4 py-2 bg-purple-600 hover:bg-purple-700 text-white rounded-xl text-[11px] font-extrabold shadow-sm">
+          + Buka Form Perbaikan Manual
+        </button>
       </div>
 
       <div id="repair-form-card" class="glass-card rounded-3xl p-4 sm:p-5 shadow-sm border border-purple-200 space-y-4">
@@ -3234,7 +3346,11 @@ function ensureRepairNavigationAndSection() {
     inspectSection.parentElement.insertBefore(repairSection, inspectSection.nextSibling);
     document.getElementById('repair-inspection-form')?.addEventListener('submit', async (e) => {
       e.preventDefault();
-      await processRepairRequestSubmit(false);
+      if (activeRepairReportId) {
+        await markActiveRepairAsDone();
+      } else {
+        await processRepairRequestSubmit(false);
+      }
     });
   }
   lucide.createIcons();
@@ -3316,6 +3432,7 @@ function openRepairReportInForm(reportId) {
 
   renderTeknisiChecklist(rep);
   lucide.createIcons();
+  window.scrollTo({ top: 0, behavior: 'smooth' });
 }
 
 async function acknowledgeRepairTask(reportId) {
@@ -3332,14 +3449,17 @@ async function acknowledgeRepairTask(reportId) {
     meta.feedbackDetail,
     `${REPAIR_RECORD_TAG}\n${baseNotes}`
   );
-  await db.from('room_inspections').update({
+  const { error } = await db.from('room_inspections').update({
     notes: withRepairTaskStatus(composed, 'proses'),
     created_at: new Date().toISOString()
   }).eq('id', rep.id);
 
+  if (error) return alert('Gagal memperbarui status pengerjaan: ' + error.message);
+
   await logAuditEvent('Mulai Pengerjaan Teknisi', rep.unit_name, `Dikerjakan oleh ${actorName}`);
   await loadAllData();
   openRepairReportInForm(reportId);
+  alert(`Tiket ${rep.unit_name} ditandai Sedang Dikerjakan.`);
 }
 
 async function markActiveRepairAsDone() {
@@ -3685,12 +3805,7 @@ window.addEventListener('DOMContentLoaded', async () => {
   window.addEventListener('offline', updateNetworkStatus);
   document.addEventListener('visibilitychange', async () => {
     if (document.visibilityState === 'visible' && currentUser && navigator.onLine) {
-      const { data } = await db.from('room_inspections').select('*').order('created_at', { ascending: false }).limit(1);
-      if (data && data[0] && data[0].id !== lastKnownReportId) {
-        handleIncomingNewReport(data[0]);
-      } else {
-        loadAllData();
-      }
+      await pollLatestReports(true);
     }
   });
 
@@ -3798,13 +3913,34 @@ function startRealtimeReportListener() {
     .subscribe();
 
   clearInterval(pollingInterval);
-  pollingInterval = setInterval(async () => {
-    if (!navigator.onLine) return;
-    const { data } = await db.from('room_inspections').select('*').order('created_at', { ascending: false }).limit(1);
-    if (data && data[0] && data[0].id !== lastKnownReportId) {
-      handleIncomingNewReport(data[0]);
+  pollingInterval = setInterval(() => {
+    if (navigator.onLine && currentUser) pollLatestReports(false);
+  }, 6000);
+}
+
+let _appBootTimestamp = Date.now() - 15000;
+async function pollLatestReports(forceRefreshAll = false) {
+  try {
+    const { data } = await db.from('room_inspections').select('*').order('created_at', { ascending: false }).limit(10);
+    if (!Array.isArray(data) || data.length === 0) {
+      if (forceRefreshAll) loadAllData();
+      return;
     }
-  }, 8000);
+    const freshEvents = data
+      .filter(r => {
+        if (!r || !r.id || isCancelledNurseRecord(r)) return false;
+        const ts = r.created_at ? new Date(r.created_at).getTime() : 0;
+        const key = getReportEventKey(r);
+        return !spokenEventIds.has(key) && ts >= _appBootTimestamp;
+      })
+      .reverse();
+
+    if (freshEvents.length > 0) {
+      freshEvents.forEach(r => handleIncomingNewReport(r));
+    } else if (forceRefreshAll) {
+      loadAllData();
+    }
+  } catch (e) {}
 }
 
 // ==================== HELPER & CRUD PENDUKUNG ====================
@@ -4152,7 +4288,15 @@ async function processRepairRequestSubmit(alsoWa = false) {
 
   const { data: ins, error } = await db.from('room_inspections').insert([payload]).select();
   if (error) return alert('Gagal menyimpan pengajuan: ' + error.message);
-  if (ins?.[0]) markEventAsSpoken(ins[0].id);
+  if (ins?.[0]) markEventAsSpoken(getReportEventKey(ins[0]));
+
+  const locRepair = getUnitFloorAndRoomText(unit.unit_name, unit.id);
+  await dispatchWebPushToRoles(ALL_ROLE_KEYS, {
+    title: `Pengajuan Perbaikan: ${unit.unit_name}`,
+    body: `${cat}: ${detail}`,
+    spokenText: `Perhatian teknisi, ada pengajuan perbaikan di ${locRepair.spokenLocation}. ${detail}`,
+    unit_name: unit.unit_name
+  });
 
   await logAuditEvent('Pengajuan Perbaikan Manual', unit.unit_name, `${cat}: ${detail}`);
   resetRepairForm();
