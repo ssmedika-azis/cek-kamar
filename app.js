@@ -4,7 +4,7 @@
 // Pengaturan Hak Akses Role, Sakelar Approval Ganda, & 5 Lapisan Keamanan
 // ============================================================================
 
-const APP_VERSION = '10.1';
+const APP_VERSION = '10.2';
 const SUPABASE_URL = 'https://ymxpxrrjxnujygabrhsg.supabase.co';
 const SUPABASE_ANON_KEY = 'sb_publishable_AXcmTZqRh9W-Qs0yoEcUdQ_bxLpar50';
 const AUTH_EMAIL_DOMAIN = '@ssmedika.local';
@@ -4015,13 +4015,26 @@ function ensureRepairNavigationAndSection() {
               </div>
             </div>
 
-            <div class="rounded-2xl bg-rose-50/70 border border-rose-200 p-3 space-y-2">
+            <div class="rounded-2xl bg-rose-50/70 border border-rose-200 p-3 space-y-2.5">
               <label class="block text-[11px] font-extrabold text-rose-900">3. Temuan Salah Pembuangan Limbah / Sampah Tidak Sesuai</label>
               <select id="sampah-mismatch" class="w-full px-3 py-2 rounded-xl bg-white border border-rose-200 text-xs font-bold text-slate-800">
                 <option value="Tidak Ada">✔ Tidak Ada Temuan (Pemilahan Sesuai)</option>
                 <option value="Ada Temuan">⚠ Ada Temuan Salah Pembuangan Limbah</option>
               </select>
               <input type="text" id="sampah-mismatch-detail" maxlength="200" placeholder="Jika ada temuan, tuliskan detailnya (mis: spuit masuk ke kantong non-infeksius)..." class="w-full px-3 py-2 rounded-xl bg-white border border-rose-200 text-xs text-slate-800" />
+              <div class="space-y-1.5 pt-1">
+                <span class="block text-[10.5px] font-bold text-rose-900">Foto Bukti Temuan (Opsional — Kamera / Album)</span>
+                <input type="file" id="input-camera-sampah" accept="image/*" capture="environment" class="hidden" onchange="handleSampahPhoto(event)" />
+                <input type="file" id="input-album-sampah" accept="image/*" class="hidden" onchange="handleSampahPhoto(event)" />
+                <div class="flex flex-wrap items-center gap-2">
+                  <button type="button" onclick="document.getElementById('input-camera-sampah').click()" class="px-3 py-1.5 bg-rose-600 hover:bg-rose-700 text-white rounded-xl text-[10.5px] font-extrabold shadow-xs">📷 Ambil Foto</button>
+                  <button type="button" onclick="document.getElementById('input-album-sampah').click()" class="px-3 py-1.5 bg-white hover:bg-slate-50 text-rose-700 border border-rose-300 rounded-xl text-[10.5px] font-extrabold">🖼️ Upload dari Album</button>
+                  <button type="button" id="btn-clear-sampah-photo" onclick="clearSampahPhoto()" class="hidden px-2.5 py-1.5 bg-slate-200 hover:bg-slate-300 text-slate-700 rounded-xl text-[10.5px] font-extrabold">✕ Hapus Foto</button>
+                </div>
+                <div id="preview-wrap-sampah" class="hidden pt-1">
+                  <img id="preview-sampah" alt="Preview Foto Temuan Sampah" class="max-h-40 rounded-xl border border-rose-200 object-cover" />
+                </div>
+              </div>
             </div>
 
             <div>
@@ -4409,6 +4422,49 @@ function parseWasteRecordData(rep) {
   };
 }
 
+let sampahFindingPhoto = null;
+
+function handleSampahPhoto(e) {
+  const file = e.target.files?.[0];
+  if (!file) return;
+  const reader = new FileReader();
+  reader.onload = (ev) => {
+    const img = new Image();
+    img.onload = () => {
+      const canvas = document.createElement('canvas');
+      const scale = Math.min(1, 800 / img.width);
+      canvas.width = img.width * scale;
+      canvas.height = img.height * scale;
+      const ctx = canvas.getContext('2d');
+      ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+      ctx.fillStyle = 'rgba(0,0,0,0.68)';
+      ctx.fillRect(0, canvas.height - 28, canvas.width, 28);
+      ctx.fillStyle = '#fff';
+      ctx.font = 'bold 12px sans-serif';
+      ctx.fillText(`[LIMBAH] ${new Date().toLocaleString('id-ID')} • ${currentUser?.full_name || 'Petugas'}`, 10, canvas.height - 9);
+      sampahFindingPhoto = canvas.toDataURL('image/jpeg', 0.75);
+      const prev = document.getElementById('preview-sampah');
+      if (prev) prev.src = sampahFindingPhoto;
+      document.getElementById('preview-wrap-sampah')?.classList.remove('hidden');
+      document.getElementById('btn-clear-sampah-photo')?.classList.remove('hidden');
+    };
+    img.src = ev.target.result;
+  };
+  reader.readAsDataURL(file);
+}
+
+function clearSampahPhoto() {
+  sampahFindingPhoto = null;
+  const prev = document.getElementById('preview-sampah');
+  if (prev) prev.src = '';
+  document.getElementById('preview-wrap-sampah')?.classList.add('hidden');
+  document.getElementById('btn-clear-sampah-photo')?.classList.add('hidden');
+  const cam = document.getElementById('input-camera-sampah');
+  const alb = document.getElementById('input-album-sampah');
+  if (cam) cam.value = '';
+  if (alb) alb.value = '';
+}
+
 async function submitWasteCollection(e) {
   e.preventDefault();
   if (!useWasteMenu || !hasRolePermission('tab_sampah')) {
@@ -4484,7 +4540,7 @@ async function submitWasteCollection(e) {
         { item: `Temuan Limbah: ${mismatch}${mismatchDetail ? ' (' + mismatchDetail + ')' : ''}`, checked: mismatch === 'Tidak Ada' }
       ],
       notes: composeNotesWithMetadata(staffName, `Sampah Rutin (${collected})`, `Total ${totalKg} kg`, summaryLines),
-      photo_room_url: null,
+      photo_room_url: sampahFindingPhoto || null,
       photo_toilet_url: null
     };
     const { data: ins, error } = await db.from('room_inspections').insert([payload]).select();
@@ -4492,6 +4548,7 @@ async function submitWasteCollection(e) {
     if (ins?.[0]) markEventAsSpoken(getReportEventKey(ins[0]));
     await logAuditEvent('Pengambilan Sampah Rutin', unitObj.unit_name, `${collected} • Total ${totalKg} kg • Temuan: ${mismatch}`);
     document.getElementById('sampah-rutin-form')?.reset();
+    clearSampahPhoto();
     await loadAllData();
     renderWasteHistoryList();
     alert(`Laporan pengambilan sampah untuk ${unitObj.unit_name} berhasil disimpan.`);
@@ -4519,6 +4576,7 @@ function renderWasteHistoryList() {
         </div>
         <p class="text-[10px] text-slate-500">${escapeHtml(formatDate(r.created_at))}</p>
         <pre class="whitespace-pre-wrap font-sans text-[11px] text-slate-700 leading-relaxed">${escapeHtml(clean)}</pre>
+        ${r.photo_room_url ? `<button type="button" onclick="zoomPhoto('${escapeHtml(r.photo_room_url)}')" class="mt-1 inline-flex items-center gap-1.5 px-2.5 py-1 rounded-xl bg-rose-100 hover:bg-rose-200 text-rose-800 text-[10px] font-extrabold">📷 Lihat Foto Temuan</button>` : ''}
       </div>
     `;
   }).join('');
@@ -6590,6 +6648,27 @@ function previewRowType(r) {
   return { label: 'Ceklis Kebersihan', cls: 'bg-teal-50 text-teal-700' };
 }
 
+function previewRowActor(r) {
+  if (!r) return '-';
+  const meta = parseNotesMetadata(String(r.notes || ''));
+  if (isRepairRecord(r)) {
+    const st = getRepairTaskStatus(r);
+    if (st === 'selesai' && meta.pic && !meta.pic.toLowerCase().includes('tim teknisi')) {
+      return meta.pic;
+    }
+    if (String(r.shift || '').startsWith('Siapkan Kamar (Teknisi)')) {
+      return st === 'selesai' ? (meta.pic || 'Tim Teknisi') : `Tim Teknisi (Diminta: ${r.inspector_name || '-'})`;
+    }
+    if (st !== 'selesai') return `Tim Teknisi (Pelapor: ${r.inspector_name || '-'})`;
+    return meta.pic || r.inspector_name || 'Tim Teknisi';
+  }
+  if (isNurseRequestRecord(r)) {
+    const t = getNurseRequestTypeFromString((r.notes || '') + ' ' + (r.shift || ''));
+    return `Diminta: ${r.inspector_name || 'Perawat'} (${t.key === 'teknisi' ? 'Ke Teknisi' : 'Ke Kebersihan'})`;
+  }
+  return r.inspector_name || '-';
+}
+
 function previewRowStatus(r) {
   if (isRepairRecord(r)) return repairStatusLabel(r).replace(/[✅🔧⏳]/g, '').trim() || 'Menunggu';
   if (isInspectionOfficiallyApproved(r)) return 'Siap / Disetujui';
@@ -6632,19 +6711,35 @@ function buildExportPreviewHtml(rows, mode) {
   if (includeUsage) {
     const unitCounts = {};
     rows.forEach(r => { const k = r.unit_name || '-'; unitCounts[k] = (unitCounts[k] || 0) + 1; });
-    const usageRows = Object.entries(unitCounts).sort((a, b) => b[1] - a[1]).slice(0, 12);
-    html += `<div class="space-y-1.5"><h4 class="text-[11px] font-extrabold text-slate-800">Pemakaian Kamar (Ringkasan)</h4><div class="grid grid-cols-2 sm:grid-cols-3 gap-1.5">` +
-      usageRows.map(([name, count]) => `<div class="rounded-lg bg-white border border-slate-200 px-2.5 py-1.5 flex items-center justify-between"><span class="text-[10.5px] font-bold text-slate-700 truncate">${escapeHtml(name)}</span><span class="text-[10px] font-extrabold text-teal-700">${count}×</span></div>`).join('') +
-      `</div></div>`;
+    const usageRows = Object.entries(unitCounts).sort((a, b) => b[1] - a[1]).slice(0, 15);
+    html += `<div class="space-y-1.5">
+      <h4 class="text-[11px] font-extrabold text-slate-800">Pemakaian Kamar (Ringkasan)</h4>
+      <div class="overflow-x-auto rounded-xl border border-slate-200">
+        <table class="w-full border-collapse text-[10.5px]">
+          <thead><tr class="bg-slate-100 text-slate-700">
+            <th class="px-2.5 py-1.5 text-left font-extrabold">Unit Kamar / Ruangan</th>
+            <th class="px-2.5 py-1.5 text-right font-extrabold">Jumlah Aktivitas</th>
+          </tr></thead>
+          <tbody>` +
+      usageRows.map(([name, count]) => `<tr class="border-t border-slate-100"><td class="px-2.5 py-1.5 font-bold text-slate-800">${escapeHtml(name)}</td><td class="px-2.5 py-1.5 text-right font-extrabold text-teal-700">${count}×</td></tr>`).join('') +
+      `</tbody></table></div></div>`;
   }
 
   if (includeDiscipline) {
     const shiftCounts = {};
     rows.forEach(r => { const k = r.shift || 'Tanpa Shift'; shiftCounts[k] = (shiftCounts[k] || 0) + 1; });
     const shiftRows = Object.entries(shiftCounts).sort((a, b) => b[1] - a[1]);
-    html += `<div class="space-y-1.5"><h4 class="text-[11px] font-extrabold text-slate-800">Kedisiplinan Berdasarkan Shift</h4><div class="flex flex-wrap gap-1.5">` +
-      shiftRows.map(([name, count]) => `<span class="text-[10px] font-extrabold px-2.5 py-1 rounded-full bg-slate-100 text-slate-700">${escapeHtml(name)} • ${count}</span>`).join('') +
-      `</div></div>`;
+    html += `<div class="space-y-1.5">
+      <h4 class="text-[11px] font-extrabold text-slate-800">Kedisiplinan Berdasarkan Shift</h4>
+      <div class="overflow-x-auto rounded-xl border border-slate-200">
+        <table class="w-full border-collapse text-[10.5px]">
+          <thead><tr class="bg-slate-100 text-slate-700">
+            <th class="px-2.5 py-1.5 text-left font-extrabold">Shift / Aktivitas</th>
+            <th class="px-2.5 py-1.5 text-right font-extrabold">Jumlah</th>
+          </tr></thead>
+          <tbody>` +
+      shiftRows.map(([name, count]) => `<tr class="border-t border-slate-100"><td class="px-2.5 py-1.5 font-semibold text-slate-700">${escapeHtml(name)}</td><td class="px-2.5 py-1.5 text-right font-extrabold text-slate-800">${count}</td></tr>`).join('') +
+      `</tbody></table></div></div>`;
   }
 
   if (includeTable) {
@@ -6652,26 +6747,26 @@ function buildExportPreviewHtml(rows, mode) {
     html += `<div class="space-y-1.5">
       <h4 class="text-[11px] font-extrabold text-slate-800">Tabel Rekap Aktivitas${rows.length > 150 ? ' (150 terbaru dari ' + rows.length + ')' : ''}</h4>
       <div class="overflow-x-auto rounded-xl border border-slate-200">
-        <table class="w-full text-[10.5px]">
+        <table class="w-full min-w-[680px] border-collapse text-[10.5px]">
           <thead><tr class="bg-slate-100 text-slate-700">
-            <th class="px-2 py-1.5 text-left font-extrabold">#</th>
-            <th class="px-2 py-1.5 text-left font-extrabold">Tanggal</th>
-            <th class="px-2 py-1.5 text-left font-extrabold">Unit</th>
-            <th class="px-2 py-1.5 text-left font-extrabold">Shift</th>
-            <th class="px-2 py-1.5 text-left font-extrabold">Petugas</th>
-            <th class="px-2 py-1.5 text-left font-extrabold">Jenis</th>
-            <th class="px-2 py-1.5 text-left font-extrabold">Status</th>
+            <th class="px-2.5 py-2 text-left font-extrabold whitespace-nowrap">#</th>
+            <th class="px-2.5 py-2 text-left font-extrabold whitespace-nowrap">Tanggal</th>
+            <th class="px-2.5 py-2 text-left font-extrabold whitespace-nowrap">Unit</th>
+            <th class="px-2.5 py-2 text-left font-extrabold whitespace-nowrap">Shift / Keterangan</th>
+            <th class="px-2.5 py-2 text-left font-extrabold whitespace-nowrap">Petugas / Pelaksana</th>
+            <th class="px-2.5 py-2 text-left font-extrabold whitespace-nowrap">Jenis</th>
+            <th class="px-2.5 py-2 text-left font-extrabold whitespace-nowrap">Status</th>
           </tr></thead><tbody>`;
     html += shown.map((r, idx) => {
       const t = previewRowType(r);
-      return `<tr class="border-t border-slate-100">
-        <td class="px-2 py-1.5 text-slate-500">${idx + 1}</td>
-        <td class="px-2 py-1.5 text-slate-700 whitespace-nowrap">${escapeHtml(formatPreviewDate(r.created_at))}</td>
-        <td class="px-2 py-1.5 font-bold text-slate-800">${escapeHtml(r.unit_name || '-')}</td>
-        <td class="px-2 py-1.5 text-slate-600">${escapeHtml(r.shift || '-')}</td>
-        <td class="px-2 py-1.5 text-slate-600">${escapeHtml(r.inspector_name || '-')}</td>
-        <td class="px-2 py-1.5"><span class="px-1.5 py-0.5 rounded-full text-[9.5px] font-extrabold ${t.cls}">${escapeHtml(t.label)}</span></td>
-        <td class="px-2 py-1.5 text-slate-700 font-semibold">${escapeHtml(previewRowStatus(r))}</td>
+      return `<tr class="border-t border-slate-100 align-top">
+        <td class="px-2.5 py-2 text-slate-500 whitespace-nowrap">${idx + 1}</td>
+        <td class="px-2.5 py-2 text-slate-700 whitespace-nowrap">${escapeHtml(formatPreviewDate(r.created_at))}</td>
+        <td class="px-2.5 py-2 font-bold text-slate-800 whitespace-nowrap">${escapeHtml(r.unit_name || '-')}</td>
+        <td class="px-2.5 py-2 text-slate-600 min-w-[140px]">${escapeHtml(r.shift || '-')}</td>
+        <td class="px-2.5 py-2 text-slate-700 font-semibold min-w-[130px]">${escapeHtml(previewRowActor(r))}</td>
+        <td class="px-2.5 py-2 whitespace-nowrap"><span class="inline-block px-2 py-0.5 rounded-full text-[9.5px] font-extrabold ${t.cls}">${escapeHtml(t.label)}</span></td>
+        <td class="px-2.5 py-2 text-slate-700 font-semibold whitespace-nowrap">${escapeHtml(previewRowStatus(r))}</td>
       </tr>`;
     }).join('');
     html += `</tbody></table></div></div>`;
@@ -6753,23 +6848,25 @@ function buildWasteRecapHtml(wasteRows) {
             <th class="px-2 py-1.5 text-right font-extrabold">Daur (Kg)</th>
             <th class="px-2 py-1.5 text-right font-extrabold">Total (Kg)</th>
             <th class="px-2 py-1.5 text-left font-extrabold">Temuan</th>
+            <th class="px-2 py-1.5 text-center font-extrabold">Foto</th>
           </tr></thead>
           <tbody>
             ${wasteRows.map(r => {
               const w = parseWasteRecordData(r);
-              return `<tr class="border-t border-slate-100">
-                <td class="px-2 py-1 whitespace-nowrap">${escapeHtml(formatPreviewDate(r.created_at))}</td>
-                <td class="px-2 py-1 font-bold">${escapeHtml(r.unit_name || '-')}</td>
-                <td class="px-2 py-1">${escapeHtml(r.inspector_name || '-')}</td>
-                <td class="px-2 py-1">${escapeHtml(w.collected)}</td>
-                <td class="px-2 py-1 text-right">${w.infKg}</td>
-                <td class="px-2 py-1 text-right">${w.nonKg}</td>
-                <td class="px-2 py-1 text-right">${w.tjmKg}</td>
-                <td class="px-2 py-1 text-right">${w.farKg}</td>
-                <td class="px-2 py-1 text-right">${w.komKg}</td>
-                <td class="px-2 py-1 text-right">${w.daurKg}</td>
-                <td class="px-2 py-1 text-right font-extrabold">${w.totalKg}</td>
-                <td class="px-2 py-1 ${w.mismatch === 'Ada Temuan' ? 'text-rose-700 font-bold' : 'text-emerald-700'}">${escapeHtml(w.mismatch)}${w.mismatchDetail ? ': ' + escapeHtml(w.mismatchDetail) : ''}</td>
+              return `<tr class="border-t border-slate-100 align-top">
+                <td class="px-2 py-1.5 whitespace-nowrap">${escapeHtml(formatPreviewDate(r.created_at))}</td>
+                <td class="px-2 py-1.5 font-bold whitespace-nowrap">${escapeHtml(r.unit_name || '-')}</td>
+                <td class="px-2 py-1.5 whitespace-nowrap">${escapeHtml(r.inspector_name || '-')}</td>
+                <td class="px-2 py-1.5 whitespace-nowrap">${escapeHtml(w.collected)}</td>
+                <td class="px-2 py-1.5 text-right">${w.infKg}</td>
+                <td class="px-2 py-1.5 text-right">${w.nonKg}</td>
+                <td class="px-2 py-1.5 text-right">${w.tjmKg}</td>
+                <td class="px-2 py-1.5 text-right">${w.farKg}</td>
+                <td class="px-2 py-1.5 text-right">${w.komKg}</td>
+                <td class="px-2 py-1.5 text-right">${w.daurKg}</td>
+                <td class="px-2 py-1.5 text-right font-extrabold">${w.totalKg}</td>
+                <td class="px-2 py-1.5 ${w.mismatch === 'Ada Temuan' ? 'text-rose-700 font-bold' : 'text-emerald-700'}">${escapeHtml(w.mismatch)}${w.mismatchDetail ? ': ' + escapeHtml(w.mismatchDetail) : ''}</td>
+                <td class="px-2 py-1.5 text-center whitespace-nowrap">${r.photo_room_url ? `<button type="button" onclick="zoomPhoto('${escapeHtml(r.photo_room_url)}')" class="px-2 py-0.5 rounded bg-rose-100 text-rose-800 text-[9.5px] font-extrabold">Lihat</button>` : '–'}</td>
               </tr>`;
             }).join('')}
           </tbody>
@@ -6777,6 +6874,49 @@ function buildWasteRecapHtml(wasteRows) {
       </div>
     </div>
   `;
+}
+
+let wasteFilterState = { type: 'all', startDate: '', endDate: '', startYear: 'all', endYear: 'all' };
+
+function getFilteredWasteRows() {
+  const unit = document.getElementById('export-filter-unit')?.value || 'all';
+  return (inspectionsData || []).filter(r => {
+    if (!r || !r.created_at || !isWasteRecord(r)) return false;
+    if (unit !== 'all' && normalizeText(r.unit_name) !== normalizeText(unit)) return false;
+    const d = new Date(r.created_at);
+    if (isNaN(d)) return false;
+    const ymd = getLocalYmdFromDate(d);
+    const yr = d.getFullYear();
+    if (wasteFilterState.startDate && ymd < wasteFilterState.startDate) return false;
+    if (wasteFilterState.endDate && ymd > wasteFilterState.endDate) return false;
+    if (wasteFilterState.startYear !== 'all' && yr < Number(wasteFilterState.startYear)) return false;
+    if (wasteFilterState.endYear !== 'all' && yr > Number(wasteFilterState.endYear)) return false;
+    if (wasteFilterState.type !== 'all') {
+      const w = parseWasteRecordData(r);
+      if (wasteFilterState.type === 'infeksius' && !(w.infKg > 0 || w.infQty > 0)) return false;
+      if (wasteFilterState.type === 'non_infeksius' && !(w.nonKg > 0 || w.nonQty > 0)) return false;
+      if (wasteFilterState.type === 'benda_tajam' && !(w.tjmKg > 0 || w.tjmQty > 0)) return false;
+      if (wasteFilterState.type === 'farmasi' && !(w.farKg > 0 || w.farQty > 0)) return false;
+      if (wasteFilterState.type === 'kompos' && !(w.komKg > 0 || w.komQty > 0)) return false;
+      if (wasteFilterState.type === 'daur_ulang' && !(w.daurKg > 0 || w.daurQty > 0)) return false;
+      if (wasteFilterState.type === 'temuan' && w.mismatch !== 'Ada Temuan') return false;
+    }
+    return true;
+  }).sort((a, b) => new Date(b.created_at) - new Date(a.created_at));
+}
+
+function updateWasteFilters() {
+  wasteFilterState.type = document.getElementById('waste-filter-type')?.value || 'all';
+  wasteFilterState.startDate = document.getElementById('waste-filter-start')?.value || '';
+  wasteFilterState.endDate = document.getElementById('waste-filter-end')?.value || '';
+  wasteFilterState.startYear = document.getElementById('waste-filter-year-start')?.value || 'all';
+  wasteFilterState.endYear = document.getElementById('waste-filter-year-end')?.value || 'all';
+  renderWasteAnalyticsSection(getFilteredExportRows());
+}
+
+function resetWasteFilters() {
+  wasteFilterState = { type: 'all', startDate: '', endDate: '', startYear: 'all', endYear: 'all' };
+  renderWasteAnalyticsSection(getFilteredExportRows());
 }
 
 function renderWasteAnalyticsSection(rows) {
@@ -6803,19 +6943,67 @@ function renderWasteAnalyticsSection(rows) {
   }
 
   sec.classList.remove('hidden');
-  const wasteRows = (rows || []).filter(r => isWasteRecord(r));
+  const wasteRows = getFilteredWasteRows();
   const s = summarizeWasteRows(wasteRows);
+  const nowYr = new Date().getFullYear();
+  const yearSet = new Set([nowYr - 1, nowYr, nowYr + 1]);
+  inspectionsData.filter(r => isWasteRecord(r) && r.created_at).forEach(r => {
+    const y = new Date(r.created_at).getFullYear();
+    if (!isNaN(y)) yearSet.add(y);
+  });
+  const sortedYears = Array.from(yearSet).sort((a, b) => a - b);
 
   sec.innerHTML = `
     <div class="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 pb-3">
       <div>
         <span class="text-[10px] font-extrabold uppercase tracking-wider text-emerald-700">Analitik Sanitasi &amp; Limbah RS</span>
         <h3 class="text-sm font-extrabold text-slate-900">Rekap Pengambilan Sampah Rutin</h3>
-        <p class="text-[10.5px] text-slate-500">Data otomatis mengikuti filter unit &amp; periode bulan di atas.</p>
+        <p class="text-[10.5px] text-slate-500">Filter berdasarkan jenis sampah, rentang tanggal, maupun rentang tahun.</p>
       </div>
       <div class="flex items-center gap-1.5">
         <button type="button" onclick="openWasteExportPreview('pdf')" class="px-3 py-1.5 bg-rose-600 hover:bg-rose-700 text-white rounded-xl text-[10.5px] font-extrabold shadow-sm">Pratinjau &amp; PDF</button>
         <button type="button" onclick="openWasteExportPreview('excel')" class="px-3 py-1.5 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl text-[10.5px] font-extrabold shadow-sm">Ekspor Excel</button>
+      </div>
+    </div>
+
+    <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-6 gap-2 bg-slate-50/90 border border-slate-200 rounded-2xl p-2.5 text-[11px]">
+      <div class="lg:col-span-2">
+        <label class="block text-[9.5px] font-extrabold text-slate-600 mb-0.5">Filter Jenis Sampah</label>
+        <select id="waste-filter-type" onchange="updateWasteFilters()" class="w-full px-2.5 py-1.5 rounded-xl bg-white border border-slate-200 font-bold text-slate-800">
+          <option value="all" ${wasteFilterState.type === 'all' ? 'selected' : ''}>Semua Jenis Sampah</option>
+          <option value="infeksius" ${wasteFilterState.type === 'infeksius' ? 'selected' : ''}>🟡 Sampah Infeksius</option>
+          <option value="non_infeksius" ${wasteFilterState.type === 'non_infeksius' ? 'selected' : ''}>⚫ Sampah Non-Infeksius</option>
+          <option value="benda_tajam" ${wasteFilterState.type === 'benda_tajam' ? 'selected' : ''}>🟠 Benda Tajam / Safety Box</option>
+          <option value="farmasi" ${wasteFilterState.type === 'farmasi' ? 'selected' : ''}>🟣 Sampah Farmasi / B3</option>
+          <option value="kompos" ${wasteFilterState.type === 'kompos' ? 'selected' : ''}>🟢 Organik / Kompos</option>
+          <option value="daur_ulang" ${wasteFilterState.type === 'daur_ulang' ? 'selected' : ''}>🔵 Sampah Daur Ulang</option>
+          <option value="temuan" ${wasteFilterState.type === 'temuan' ? 'selected' : ''}>⚠ Ada Temuan Salah Pilah</option>
+        </select>
+      </div>
+      <div>
+        <label class="block text-[9.5px] font-extrabold text-slate-600 mb-0.5">Dari Tanggal</label>
+        <input type="date" id="waste-filter-start" value="${escapeHtml(wasteFilterState.startDate)}" onchange="updateWasteFilters()" class="w-full px-2 py-1.5 rounded-xl bg-white border border-slate-200 font-bold text-slate-800" />
+      </div>
+      <div>
+        <label class="block text-[9.5px] font-extrabold text-slate-600 mb-0.5">Sampai Tanggal</label>
+        <input type="date" id="waste-filter-end" value="${escapeHtml(wasteFilterState.endDate)}" onchange="updateWasteFilters()" class="w-full px-2 py-1.5 rounded-xl bg-white border border-slate-200 font-bold text-slate-800" />
+      </div>
+      <div>
+        <label class="block text-[9.5px] font-extrabold text-slate-600 mb-0.5">Dari Tahun</label>
+        <select id="waste-filter-year-start" onchange="updateWasteFilters()" class="w-full px-2 py-1.5 rounded-xl bg-white border border-slate-200 font-bold text-slate-800">
+          <option value="all" ${wasteFilterState.startYear === 'all' ? 'selected' : ''}>Semua</option>
+          ${sortedYears.map(y => `<option value="${y}" ${String(wasteFilterState.startYear) === String(y) ? 'selected' : ''}>${y}</option>`).join('')}
+        </select>
+      </div>
+      <div>
+        <label class="block text-[9.5px] font-extrabold text-slate-600 mb-0.5">Sampai Tahun</label>
+        <div class="flex gap-1">
+          <select id="waste-filter-year-end" onchange="updateWasteFilters()" class="w-full px-2 py-1.5 rounded-xl bg-white border border-slate-200 font-bold text-slate-800">
+            <option value="all" ${wasteFilterState.endYear === 'all' ? 'selected' : ''}>Semua</option>
+            ${sortedYears.map(y => `<option value="${y}" ${String(wasteFilterState.endYear) === String(y) ? 'selected' : ''}>${y}</option>`).join('')}
+          </select>
+          <button type="button" onclick="resetWasteFilters()" title="Reset Filter Sampah" class="px-2 py-1.5 rounded-xl bg-white border border-slate-200 text-[10px] font-extrabold text-slate-600 hover:bg-slate-100">↺</button>
+        </div>
       </div>
     </div>
 
@@ -6844,7 +7032,7 @@ function renderWasteAnalyticsSection(rows) {
 
 function openWasteExportPreview(mode) {
   if (!useWasteMenu) return alert('Menu Pengambilan Sampah Rutin sedang OFF.');
-  const rows = getFilteredExportRows().filter(r => isWasteRecord(r));
+  const rows = getFilteredWasteRows();
   activeExportMode = mode === 'excel' ? 'excel' : 'pdf';
   const body = document.getElementById('export-preview-body');
   const title = document.getElementById('export-preview-title');
@@ -6963,6 +7151,13 @@ function openLatestNotifFromBanner() { hideToastBanner(); openNotificationDrawer
 
 let activeNotifFilter = 'today';
 const readNotifIds = new Set(JSON.parse(localStorage.getItem('ck_read_notif_ids_v1') || '[]'));
+const dismissedNotifIds = new Set(JSON.parse(localStorage.getItem('ck_dismissed_notif_ids_v1') || '[]'));
+
+function saveDismissedNotifIds() {
+  try {
+    localStorage.setItem('ck_dismissed_notif_ids_v1', JSON.stringify(Array.from(dismissedNotifIds).slice(-500)));
+  } catch (e) {}
+}
 
 function saveReadNotifIds() {
   try {
@@ -7004,7 +7199,7 @@ function renderNotificationDrawerList() {
   if (!listEl) return;
   const todayYmd = getLocalYmdFromDate(new Date());
   const roleScoped = inspectionsData.filter(r => {
-    if (!r || isCancelledNurseRecord(r)) return false;
+    if (!r || isCancelledNurseRecord(r) || dismissedNotifIds.has(String(r.id))) return false;
     if (!currentUser || isManagerRole()) return true;
     const targets = getTargetAudioRolesForReport(r);
     return targets.length === 0 || targets.includes(currentUser.role);
@@ -7048,11 +7243,12 @@ function renderNotificationDrawerList() {
 
 async function deleteNotifItemManager(id) {
   if (!isManagerRole() || !id) return;
-  if (!confirm('Hapus riwayat notifikasi ini secara permanen agar aplikasi tetap ringan?')) return;
-  const { error } = await db.from('room_inspections').delete().eq('id', id);
-  if (error) return alert('Gagal menghapus riwayat: ' + error.message);
-  await logAuditEvent('Hapus Riwayat Notifikasi', '-', `ID: ${id}`);
-  await loadAllData();
+  if (!confirm('Hapus item ini dari daftar riwayat notifikasi? (Data rekap & analitik laporan tetap aman tersimpan)')) return;
+  dismissedNotifIds.add(String(id));
+  readNotifIds.add(String(id));
+  saveDismissedNotifIds();
+  saveReadNotifIds();
+  await logAuditEvent('Hapus Riwayat Notifikasi (Layar)', '-', `ID: ${id} (Data rekap tetap utuh)`);
   renderNotificationDrawerList();
 }
 
@@ -7061,18 +7257,23 @@ async function clearAllNotifsManager() {
   const todayYmd = getLocalYmdFromDate(new Date());
   const targetIds = inspectionsData
     .filter(r => {
-      if (!r || !r.id) return false;
+      if (!r || !r.id || dismissedNotifIds.has(String(r.id))) return false;
       if (activeNotifFilter === 'unread') return !readNotifIds.has(String(r.id));
       if (activeNotifFilter === 'today') return r.created_at && getLocalYmd(r.created_at) === todayYmd;
       return true;
     })
     .map(r => r.id);
   if (targetIds.length === 0) return alert('Tidak ada riwayat notifikasi pada filter ini.');
-  if (!confirm(`Hapus permanen ${targetIds.length} riwayat notifikasi pada filter ini agar tidak membebani aplikasi?`)) return;
-  const { error } = await db.from('room_inspections').delete().in('id', targetIds);
-  if (error) return alert('Gagal membersihkan riwayat: ' + error.message);
-  await logAuditEvent('Bersihkan Riwayat Notifikasi', '-', `${targetIds.length} data dihapus`);
-  await loadAllData();
+  if (!confirm(`Bersihkan ${targetIds.length} riwayat dari daftar notifikasi? (Data rekap & analitik laporan tetap aman tersimpan)`)) return;
+  targetIds.forEach(id => {
+    dismissedNotifIds.add(String(id));
+    readNotifIds.add(String(id));
+  });
+  saveDismissedNotifIds();
+  saveReadNotifIds();
+  unreadNotifCount = 0;
+  document.getElementById('notif-unread-badge')?.classList.add('hidden');
+  await logAuditEvent('Bersihkan Riwayat Notifikasi (Layar)', '-', `${targetIds.length} notifikasi dibersihkan (Data rekap tetap utuh)`);
   renderNotificationDrawerList();
 }
 
