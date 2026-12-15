@@ -1,9 +1,9 @@
-// Service Worker v9.3 — Cek Kesiapan Kamar RS Khusus Bedah SS Medika
-const CACHE_NAME = 'cek-kamar-ssmedika-v9.3';
+// Service Worker v9.5 — Cek Kesiapan Kamar RS Khusus Bedah SS Medika
+const CACHE_NAME = 'cek-kamar-ssmedika-v9.5';
 const STATIC_ASSETS = [
   './',
   './index.html',
-  './app.js?v=9.3',
+  './app.js?v=9.5',
   './manifest.json',
   './192x192.png',
   './512x512.png'

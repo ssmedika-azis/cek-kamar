@@ -4,7 +4,7 @@
 // Pengaturan Hak Akses Role, Sakelar Approval Ganda, & 5 Lapisan Keamanan
 // ============================================================================
 
-const APP_VERSION = '9.4';
+const APP_VERSION = '9.5';
 const SUPABASE_URL = 'https://ymxpxrrjxnujygabrhsg.supabase.co';
 const SUPABASE_ANON_KEY = 'sb_publishable_AXcmTZqRh9W-Qs0yoEcUdQ_bxLpar50';
 const AUTH_EMAIL_DOMAIN = '@ssmedika.local';
@@ -4005,7 +4005,7 @@ function renderUsers() {
   list.innerHTML = usersData.map(u => `
     <div class="master-list-row">
       <div class="min-w-0">
-        <p class="text-xs font-extrabold text-slate-900 truncate">${escapeHtml(u.full_name)} <span class="text-[10px] font-bold text-slate-400">(@${escapeHtml(u.username)})</span></p>
+        <p class="text-xs font-extrabold text-slate-900 break-words">${escapeHtml(u.full_name)} <span class="text-[10px] font-bold text-slate-400">(@${escapeHtml(u.username)})</span></p>
         <span class="master-list-chip bg-indigo-50 text-indigo-700 mt-1">${escapeHtml(roleLabel(u.role))}</span>
       </div>
       <div class="shrink-0 flex items-center gap-1.5">
@@ -4244,8 +4244,6 @@ function initExportPeriodInputs() {
 }
 
 let analyticsTrafficChart = null;
-let analyticsUsageChart = null;
-let analyticsStaffChart = null;
 
 function avgNumeric(arr) {
   const nums = arr.filter(n => typeof n === 'number' && !isNaN(n));
@@ -4260,44 +4258,45 @@ function formatDurationSeconds(sec) {
   return `${r} Detik`;
 }
 
+function getFilteredUnits() {
+  const unit = document.getElementById('export-filter-unit')?.value || 'all';
+  if (unit === 'all') return unitsData;
+  return unitsData.filter(u => normalizeText(u.unit_name) === normalizeText(unit));
+}
+
+// Diagram pie pemakaian kamar: Terisi / Kosong / Maintenance
 function renderTrafficChart() {
   const canvas = document.getElementById('chart-status');
   if (!canvas) return;
-  const days = [];
-  const now = new Date();
-  for (let i = 6; i >= 0; i--) days.push(new Date(now.getFullYear(), now.getMonth(), now.getDate() - i));
-  const labels = days.map(d => d.toLocaleDateString('id-ID', { day: '2-digit', month: 'short' }));
-  const counts = days.map(d => {
-    const key = getLocalYmd(d.toISOString());
-    return inspectionsData.filter(r => r.created_at && getLocalYmd(r.created_at) === key).length;
+  const pool = getFilteredUnits();
+  let terisi = 0, kosong = 0, maintenance = 0;
+  pool.forEach(u => {
+    const eff = getEffectiveUnitStatus(u);
+    if (eff === 'kosong') kosong++;
+    else if (eff === 'maintenance') maintenance++;
+    else terisi++;
   });
 
   if (typeof Chart !== 'undefined') {
     if (analyticsTrafficChart) { analyticsTrafficChart.destroy(); analyticsTrafficChart = null; }
     analyticsTrafficChart = new Chart(canvas.getContext('2d'), {
-      type: 'bar',
+      type: 'doughnut',
       data: {
-        labels,
+        labels: ['Terisi / Siap Digunakan', 'Kosong', 'Maintenance'],
         datasets: [{
-          label: 'Aktivitas',
-          data: counts,
-          backgroundColor: counts.map(v => v ? 'rgba(13,148,136,0.85)' : 'rgba(148,163,184,0.22)'),
-          borderRadius: 8,
-          borderSkipped: false,
-          maxBarThickness: 26
+          data: [terisi, kosong, maintenance],
+          backgroundColor: ['#0d9488', '#38bdf8', '#94a3b8'],
+          borderWidth: 2,
+          borderColor: '#ffffff'
         }]
       },
       options: {
         responsive: true,
         maintainAspectRatio: false,
+        cutout: '60%',
         plugins: {
-          legend: { display: false },
-          title: { display: true, text: 'Trafik Aktivitas 7 Hari Terakhir', font: { size: 10, weight: '800' }, color: '#334155', padding: { bottom: 6 } },
-          tooltip: { callbacks: { label: (c) => `${c.parsed.y} aktivitas` } }
-        },
-        scales: {
-          x: { grid: { display: false }, ticks: { font: { size: 9 }, color: '#64748b' } },
-          y: { beginAtZero: true, ticks: { precision: 0, font: { size: 9 }, color: '#64748b' }, grid: { color: '#f1f5f9' } }
+          legend: { position: 'bottom', labels: { boxWidth: 10, font: { size: 9 }, color: '#475569' } },
+          tooltip: { callbacks: { label: (c) => ` ${c.label}: ${c.parsed} kamar` } }
         }
       }
     });
@@ -4306,28 +4305,30 @@ function renderTrafficChart() {
 
   const ctx = canvas.getContext('2d');
   const parent = canvas.parentElement || canvas;
-  canvas.width = parent.clientWidth || 320;
+  canvas.width = parent.clientWidth || 280;
   canvas.height = parent.clientHeight || 160;
   ctx.clearRect(0, 0, canvas.width, canvas.height);
-  const max = Math.max(1, ...counts);
-  const bw = canvas.width / counts.length;
-  counts.forEach((v, i) => {
-    const h = (v / max) * (canvas.height - 38);
-    ctx.fillStyle = v ? '#0d9488' : '#e2e8f0';
-    ctx.fillRect(i * bw + bw * 0.25, canvas.height - 24 - h, bw * 0.5, h);
-    ctx.fillStyle = '#64748b';
-    ctx.font = '9px sans-serif';
-    ctx.fillText(labels[i].split(' ')[0], i * bw + bw * 0.28, canvas.height - 9);
+  const total = Math.max(1, terisi + kosong + maintenance);
+  const slices = [['#0d9488', terisi], ['#38bdf8', kosong], ['#94a3b8', maintenance]];
+  let start = -Math.PI / 2;
+  slices.forEach(([color, value]) => {
+    const arc = (value / total) * Math.PI * 2;
+    ctx.beginPath();
+    ctx.moveTo(canvas.width / 2, canvas.height / 2);
+    ctx.arc(canvas.width / 2, canvas.height / 2, Math.min(canvas.width, canvas.height) / 2 - 18, start, start + arc);
+    ctx.fillStyle = color;
+    ctx.fill();
+    start += arc;
   });
 }
 
-function renderAnalyticsMasterTables() {
-  const checklists = getRoomChecklistReports();
-  const avgScore = avgNumeric(checklists.map(r => r.readiness_score));
+function renderAnalyticsMasterTables(rows) {
+  const checklistRows = rows.filter(r => !isRepairRecord(r) && !isNurseRequestRecord(r) && !isDapurInfoRecord(r) && !isDapurMealRecord(r));
+  const avgScore = avgNumeric(checklistRows.map(r => r.readiness_score));
   const scoreEl = document.getElementById('analytic-pure-score');
   if (scoreEl) scoreEl.textContent = avgScore === null ? '—' : `${Math.round(avgScore)}%`;
 
-  const avgSec = avgNumeric(checklists.map(r => r.duration_seconds));
+  const avgSec = avgNumeric(checklistRows.map(r => r.duration_seconds));
   const timeEl = document.getElementById('analytic-avg-time');
   if (timeEl) timeEl.textContent = avgSec === null ? '—' : formatDurationSeconds(avgSec);
 
@@ -4347,10 +4348,10 @@ function renderAnalyticsMasterTables() {
       const [label, cls] = map[eff] || [eff, 'bg-slate-100 text-slate-600'];
       return `<span class="ml-1.5 text-[9px] font-extrabold px-1.5 py-0.5 rounded-full ${cls}">${label}</span>`;
     };
-    usageBody.innerHTML = unitsData.map(u => {
+    usageBody.innerHTML = getFilteredUnits().map(u => {
       const eff = getEffectiveUnitStatus(u);
       const terisi = eff !== 'kosong';
-      const aktivitas = inspectionsData.filter(r =>
+      const aktivitas = rows.filter(r =>
         String(r.unit_id || '') === String(u.id) || normalizeText(r.unit_name) === normalizeText(u.unit_name)
       ).length;
       return `<tr class="border-t border-slate-100">
@@ -4359,128 +4360,54 @@ function renderAnalyticsMasterTables() {
         <td class="py-1.5 text-center">${eff === 'kosong' ? '<span class="text-sky-600 font-extrabold">●</span>' : '<span class="text-slate-300">–</span>'}</td>
         <td class="py-1.5 text-right font-extrabold text-slate-700">${aktivitas}</td>
       </tr>`;
-    }).join('') || '<tr><td colspan="4" class="py-2 text-center text-[10.5px] text-slate-400">Belum ada data kamar.</td></tr>';
+    }).join('') || '<tr><td colspan="4" class="py-2 text-center text-[10.5px] text-slate-400">Belum ada data kamar pada filter ini.</td></tr>';
   }
 
   const discBody = document.getElementById('discipline-tbody');
   if (discBody) {
     const byName = {};
-    inspectionsData.forEach(r => {
-      const name = String(r.inspector_name || '').trim() || 'Petugas';
-      if (!byName[name]) byName[name] = { total: 0, tepat: 0, ulang: 0, scores: [] };
+    rows.forEach(r => {
+      const role = r.inspector_role || '';
+      if (!['petugas', 'teknisi'].includes(role)) return;
+      const name = String(r.inspector_name || '').trim() || (role === 'teknisi' ? 'Teknisi' : 'Petugas');
+      if (!byName[name]) byName[name] = { role, total: 0, selesai: 0, berjalan: 0, scores: [] };
       const b = byName[name];
       b.total++;
       if (isRepairRecord(r)) {
-        if (getRepairTaskStatus(r) === 'selesai') b.tepat++;
-        if (getRepairTaskStatus(r) === 'menunggu') b.ulang++;
+        if (getRepairTaskStatus(r) === 'selesai') b.selesai++;
+        else b.berjalan++;
       } else {
-        if (isInspectionOfficiallyApproved(r)) b.tepat++;
-        if (isRevisionRequested(r)) b.ulang++;
+        if (isInspectionOfficiallyApproved(r)) b.selesai++;
+        else b.berjalan++;
       }
       if (typeof r.readiness_score === 'number') b.scores.push(r.readiness_score);
     });
-    const rows = Object.entries(byName).sort((a, b) => b[1].total - a[1].total).slice(0, 12);
-    discBody.innerHTML = rows.map(([name, b]) => {
+    const arr = Object.values(byName).sort((a, b) => b.total - a.total).slice(0, 15);
+    discBody.innerHTML = arr.map(b => {
       const avg = avgNumeric(b.scores);
+      const roleChip = b.role === 'teknisi'
+        ? '<span class="px-1.5 py-0.5 rounded-full bg-purple-50 text-purple-700 text-[9.5px] font-extrabold">Teknisi</span>'
+        : '<span class="px-1.5 py-0.5 rounded-full bg-teal-50 text-teal-700 text-[9.5px] font-extrabold">Kebersihan</span>';
       return `<tr class="border-t border-slate-100">
-        <td class="py-1.5 font-bold text-slate-700">${escapeHtml(name)}</td>
+        <td class="py-1.5 font-bold text-slate-700">${escapeHtml(b.name)}</td>
+        <td class="py-1.5">${roleChip}</td>
         <td class="py-1.5 text-center font-extrabold text-slate-700">${b.total}</td>
-        <td class="py-1.5 text-center font-extrabold text-emerald-600">${b.tepat}</td>
-        <td class="py-1.5 text-center font-extrabold text-amber-600">${b.ulang}</td>
+        <td class="py-1.5 text-center font-extrabold text-emerald-600">${b.selesai}</td>
+        <td class="py-1.5 text-center font-extrabold text-amber-600">${b.berjalan}</td>
         <td class="py-1.5 text-right font-extrabold text-indigo-600">${avg === null ? '–' : Math.round(avg) + '%'}</td>
       </tr>`;
-    }).join('') || '<tr><td colspan="5" class="py-2 text-center text-[10.5px] text-slate-400">Belum ada aktivitas petugas.</td></tr>';
+    }).join('') || '<tr><td colspan="6" class="py-2 text-center text-[10.5px] text-slate-400">Belum ada aktivitas petugas kebersihan/teknisi pada filter ini.</td></tr>';
   }
 }
 
-function shortPersonName(name) {
-  return String(name || '').trim().split(/\s+/).slice(0, 2).join(' ');
-}
-function recordTrafficBucket(r) {
-  if (isRepairRecord(r)) return 'terisi';
-  if (isNurseRequestRecord(r)) {
-    const t = getNurseRequestTypeFromString((r.notes || '') + ' ' + (r.shift || '')).key;
-    if (t === 'pulang' || t === 'bersihkan') return 'kosong';
-    return 'terisi';
-  }
-  return isInspectionOfficiallyApproved(r) ? 'terisi' : 'kosong';
-}
-
-function renderRoomTrendChart() {
-  const canvas = document.getElementById('chart-room-trend');
-  if (!canvas || typeof Chart === 'undefined') return;
-  const days = [];
-  const now = new Date();
-  for (let i = 6; i >= 0; i--) days.push(new Date(now.getFullYear(), now.getMonth(), now.getDate() - i));
-  const labels = days.map(d => d.toLocaleDateString('id-ID', { day: '2-digit', month: 'short' }));
-  const terisi = [], kosong = [];
-  days.forEach(d => {
-    const key = getLocalYmd(d.toISOString());
-    let t = 0, k = 0;
-    inspectionsData.forEach(r => {
-      if (r.created_at && getLocalYmd(r.created_at) === key) {
-        if (recordTrafficBucket(r) === 'terisi') t++; else k++;
-      }
-    });
-    terisi.push(t); kosong.push(k);
-  });
-  if (analyticsUsageChart) { analyticsUsageChart.destroy(); analyticsUsageChart = null; }
-  analyticsUsageChart = new Chart(canvas.getContext('2d'), {
-    type: 'line',
-    data: { labels, datasets: [
-      { label: 'Terisi / Aktivitas Siap', data: terisi, borderColor: '#0d9488', backgroundColor: 'rgba(13,148,136,0.15)', tension: 0.35, fill: true, pointRadius: 3 },
-      { label: 'Kosong / Dibersihkan', data: kosong, borderColor: '#0ea5e9', backgroundColor: 'rgba(14,165,233,0.12)', tension: 0.35, fill: true, pointRadius: 3 }
-    ] },
-    options: {
-      responsive: true, maintainAspectRatio: false,
-      plugins: { legend: { labels: { boxWidth: 10, font: { size: 9 } } } },
-      scales: {
-        x: { grid: { display: false }, ticks: { font: { size: 9 }, color: '#64748b' } },
-        y: { beginAtZero: true, ticks: { precision: 0, font: { size: 9 }, color: '#64748b' }, grid: { color: '#f1f5f9' } }
-      }
-    }
-  });
-}
-
-function renderStaffPerformanceChart() {
-  const canvas = document.getElementById('chart-staff-performance');
-  if (!canvas || typeof Chart === 'undefined') return;
-  const byName = {};
-  inspectionsData.forEach(r => {
-    const role = r.inspector_role || '';
-    if (!['petugas', 'teknisi'].includes(role)) return;
-    const name = String(r.inspector_name || 'Petugas').trim() || 'Petugas';
-    if (!byName[name]) byName[name] = { name, role, total: 0, done: 0 };
-    const b = byName[name];
-    b.total++;
-    if (isRepairRecord(r) ? getRepairTaskStatus(r) === 'selesai' : isInspectionOfficiallyApproved(r)) b.done++;
-  });
-  const arr = Object.values(byName).sort((a, b) => b.total - a.total).slice(0, 8);
-  if (analyticsStaffChart) { analyticsStaffChart.destroy(); analyticsStaffChart = null; }
-  analyticsStaffChart = new Chart(canvas.getContext('2d'), {
-    type: 'bar',
-    data: { labels: arr.map(x => shortPersonName(x.name)), datasets: [
-      { label: 'Selesai', data: arr.map(x => x.done), backgroundColor: 'rgba(13,148,136,0.85)', borderRadius: 6, maxBarThickness: 18 },
-      { label: 'Belum Selesai', data: arr.map(x => Math.max(0, x.total - x.done)), backgroundColor: 'rgba(203,213,225,0.9)', borderRadius: 6, maxBarThickness: 18 }
-    ] },
-    options: {
-      responsive: true, maintainAspectRatio: false,
-      plugins: { legend: { labels: { boxWidth: 10, font: { size: 9 } } } },
-      scales: {
-        x: { grid: { display: false }, ticks: { font: { size: 8.5 }, color: '#64748b' } },
-        y: { beginAtZero: true, ticks: { precision: 0, font: { size: 9 }, color: '#64748b' }, grid: { color: '#f1f5f9' } }
-      }
-    }
-  });
-}
-
-function renderNurseResponseTable() {
+function renderNurseResponseTable(rows) {
   const body = document.getElementById('nurse-response-tbody');
   if (!body) return;
-  const reqs = inspectionsData.filter(r => isNurseRequestRecord(r)).sort((a, b) => new Date(a.created_at) - new Date(b.created_at));
-  const rows = reqs.slice(0, 40).map(req => {
+  const reqs = rows.filter(r => isNurseRequestRecord(r)).sort((a, b) => new Date(a.created_at) - new Date(b.created_at));
+  const rowsPool = rows;
+  const rowsHtml = reqs.slice(0, 40).map(req => {
     const type = getNurseRequestTypeFromString((req.notes || '') + ' ' + (req.shift || ''));
-    const sameAfter = inspectionsData.filter(r => r.id !== req.id && String(r.unit_id || '') === String(req.unit_id) && new Date(r.created_at) >= new Date(req.created_at));
+    const sameAfter = rowsPool.filter(r => r.id !== req.id && String(r.unit_id || '') === String(req.unit_id) && new Date(r.created_at) >= new Date(req.created_at));
     let responder = '—', kind = '-', status = 'Menunggu Respons', minutes = null;
     if (type.key === 'teknisi') {
       kind = 'Teknisi';
@@ -4493,7 +4420,7 @@ function renderNurseResponseTable() {
       }
     } else {
       kind = 'Kebersihan';
-      const resp = sameAfter.find(r => getRoomChecklistReports().includes(r));
+      const resp = sameAfter.find(r => !isRepairRecord(r) && !isNurseRequestRecord(r) && !isDapurInfoRecord(r) && !isDapurMealRecord(r));
       if (resp) {
         responder = resp.inspector_name || 'Petugas Kebersihan';
         minutes = Math.max(1, Math.round((new Date(resp.created_at) - new Date(req.created_at)) / 60000));
@@ -4511,14 +4438,14 @@ function renderNurseResponseTable() {
       <td class="py-1.5 text-right font-extrabold ${statusCls}">${status}</td>
     </tr>`;
   });
-  body.innerHTML = rows.join('') || '<tr><td colspan="7" class="py-2.5 text-center text-[10.5px] text-slate-400">Belum ada permintaan perawat yang tercatat.</td></tr>';
+  body.innerHTML = rowsHtml.join('') || '<tr><td colspan="7" class="py-2.5 text-center text-[10.5px] text-slate-400">Belum ada permintaan perawat pada filter ini.</td></tr>';
 }
 
-function renderComplianceTable() {
+function renderComplianceTable(rows) {
   const body = document.getElementById('checklist-compliance-tbody');
   if (!body) return;
   const byName = {};
-  inspectionsData.forEach(r => {
+  rows.forEach(r => {
     const role = r.inspector_role || '';
     if (!['petugas', 'teknisi'].includes(role)) return;
     const name = String(r.inspector_name || 'Petugas').trim() || 'Petugas';
@@ -4544,11 +4471,11 @@ function renderComplianceTable() {
   }).join('') || '<tr><td colspan="6" class="py-2.5 text-center text-[10.5px] text-slate-400">Belum ada checklist petugas/teknisi.</td></tr>';
 }
 
-function renderRepairTable() {
+function renderRepairTable(rows) {
   const body = document.getElementById('repair-report-tbody');
   if (!body) return;
-  const rows = getRepairReports().slice(0, 40);
-  body.innerHTML = rows.map(r => {
+  const repairRows = rows.filter(r => isRepairRecord(r)).slice(0, 40);
+  body.innerHTML = repairRows.map(r => {
     const meta = parseNotesMetadata(r.notes);
     const cat = (meta.feedbackStatus || 'Teknis').replace(/\[.*?\]/g, '').trim();
     const detail = (meta.feedbackDetail || meta.cleanNotes || '').replace(/\[.*?\]/g, '').split('\n')[0].trim();
@@ -4568,28 +4495,28 @@ function renderRepairTable() {
 }
 
 function renderAnalytics() {
+  const rows = getFilteredExportRows();
   const countBadge = document.getElementById('export-filter-count');
-  if (countBadge) countBadge.textContent = `${inspectionsData.length} Data`;
+  if (countBadge) countBadge.textContent = `${rows.length} Data`;
   const totEl = document.getElementById('analytic-total');
-  if (totEl) totEl.textContent = `${inspectionsData.length} Laporan`;
+  if (totEl) totEl.textContent = `${rows.length} Laporan`;
   const unitBadge = document.getElementById('rekap-total-unit-badge');
-  if (unitBadge) unitBadge.textContent = unitsData.length;
+  if (unitBadge) unitBadge.textContent = getFilteredUnits().length;
 
-  const siap = unitsData.filter(u => getEffectiveUnitStatus(u) === 'siap').length;
+  const pool = getFilteredUnits();
+  const terisi = pool.filter(u => getEffectiveUnitStatus(u) !== 'kosong').length;
   const occEl = document.getElementById('analytic-occupancy');
-  if (occEl) occEl.textContent = unitsData.length ? `${Math.round((siap / unitsData.length) * 100)}%` : '0%';
+  if (occEl) occEl.textContent = pool.length ? `${Math.round((terisi / pool.length) * 100)}%` : '0%';
 
   renderTrafficChart();
-  renderRoomTrendChart();
-  renderStaffPerformanceChart();
-  renderAnalyticsMasterTables();
-  renderNurseResponseTable();
-  renderComplianceTable();
-  renderRepairTable();
+  renderAnalyticsMasterTables(rows);
+  renderNurseResponseTable(rows);
+  renderComplianceTable(rows);
+  renderRepairTable(rows);
 
   const histEl = document.getElementById('history-list');
   if (histEl) {
-    histEl.innerHTML = inspectionsData.slice(0, 25).map(r => `
+    histEl.innerHTML = rows.slice(0, 25).map(r => `
       <div class="glass-card rounded-2xl p-3 border border-slate-200 flex items-center justify-between gap-2">
         <div>
           <p class="text-xs font-extrabold text-slate-900">${escapeHtml(r.unit_name)}</p>

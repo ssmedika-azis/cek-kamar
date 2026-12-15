@@ -166,13 +166,12 @@
     .dash-action-caption { display: flex; align-items: center; gap: 0.35rem; font-size: 9.5px; font-weight: 800; padding: 0 0.1rem; }
     #tab-master, #tab-master .glass-card, #tab-master .space-y-2\.5 { min-width: 0; max-width: 100%; }
     #master-item-list, #master-unit-list, #master-user-list, #master-shift-list, #master-tech-item-list, #master-damage-cat-list, #master-fix-cat-list { max-width: 100%; }
-    .master-list-row { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; row-gap: 0.45rem; gap: 0.55rem; padding: 0.55rem 0.7rem; border-radius: 0.9rem; background: #f8fafc; border: 1px solid #eef2f7; max-width: 100%; overflow: hidden; }
-    .master-list-row > * { min-width: 0; max-width: 100%; }
-    .master-list-row > div:first-child, .master-list-row > span:first-child { flex: 1 1 10rem; min-width: 0; }
-    .master-list-row > div:last-child, .master-list-row > button { flex-shrink: 0; }
-    .master-list-row p { min-width: 0; overflow-wrap: anywhere; }
-    .master-list-row .master-list-chip { white-space: nowrap; }
-    .master-list-chip { display: inline-flex; align-items: center; font-size: 9px; font-weight: 800; padding: 1px 8px; border-radius: 9999px; }
+    .master-list-row { display: block; padding: 0.6rem 0.75rem; border-radius: 0.9rem; background: #f8fafc; border: 1px solid #eef2f7; max-width: 100%; overflow: hidden; }
+    .master-list-row > div:first-child, .master-list-row > span:first-child { display: block; min-width: 0; max-width: 100%; }
+    .master-list-row > div:last-child, .master-list-row > button { display: flex; justify-content: flex-end; align-items: center; flex-wrap: wrap; gap: 0.4rem; margin-top: 0.4rem; min-width: 0; max-width: 100%; }
+    .master-list-row p { min-width: 0; overflow-wrap: anywhere; word-break: break-word; }
+    .master-list-row .master-list-chip { display: inline-flex; align-items: center; margin-top: 0.3rem; max-width: 100%; white-space: normal; text-align: left; }
+    .master-list-chip { display: inline-flex; align-items: center; font-size: 9px; font-weight: 800; padding: 2px 8px; border-radius: 9999px; }
     #form-add-item input, #form-add-item select, #form-add-tech-item input, #form-add-shift input, #form-add-unit input, #form-add-user input, #form-add-user select, #form-add-damage-cat input, #form-add-fix-cat input { max-width: 100%; }
     .filter-chip-row { display: flex; flex-wrap: wrap; gap: 0.35rem; }
 
@@ -753,14 +752,18 @@
           </div>
         </div>
 
-        <!-- GRAFIK & KPI -->
+        <!-- DIAGRAM PEMAKAIAN KAMAR & KPI -->
         <div class="glass-card rounded-3xl p-4 shadow-sm grid grid-cols-1 sm:grid-cols-2 gap-4 items-center">
-          <div class="h-40 relative">
-            <canvas id="chart-status"></canvas>
+          <div class="space-y-1.5">
+            <div>
+              <h3 class="text-xs font-extrabold text-slate-900 uppercase">Diagram Pemakaian Kamar</h3>
+              <p class="text-[10px] text-slate-500 font-semibold">Perbandingan kamar terisi, kosong, dan maintenance</p>
+            </div>
+            <div class="h-44 relative"><canvas id="chart-status"></canvas></div>
           </div>
           <div class="grid grid-cols-2 gap-2 text-xs">
             <div class="p-2.5 rounded-2xl bg-slate-50 border border-slate-100">
-              <span class="text-[10px] text-slate-400 font-bold block">Total Laporan</span>
+              <span class="text-[10px] text-slate-400 font-bold block">Total Laporan (Filter)</span>
               <strong id="analytic-total" class="text-slate-900">0 Laporan</strong>
             </div>
             <div class="p-2.5 rounded-2xl bg-emerald-50/70 border border-emerald-100">
@@ -768,37 +771,13 @@
               <strong id="analytic-pure-score" class="text-emerald-700">0%</strong>
             </div>
             <div class="p-2.5 rounded-2xl bg-amber-50/70 border border-amber-100">
-              <span class="text-[10px] text-amber-700 font-bold block">Okupansi Kamar</span>
+              <span class="text-[10px] text-amber-700 font-bold block">Kamar Terisi</span>
               <strong id="analytic-occupancy" class="text-amber-700">0%</strong>
             </div>
             <div class="p-2.5 rounded-2xl bg-indigo-50/70 border border-indigo-100">
               <span class="text-[10px] text-indigo-700 font-bold block">Rata-rata Durasi</span>
               <strong id="analytic-avg-time" class="text-indigo-700">0 Detik</strong>
             </div>
-          </div>
-        </div>
-
-        <!-- GRAFIK TREN KAMAR & KINERJA PETUGAS -->
-        <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
-          <div class="glass-card rounded-3xl p-4 shadow-sm space-y-2">
-            <div class="flex items-center gap-2">
-              <i data-lucide="trending-up" class="w-4 h-4 text-teal-600"></i>
-              <div>
-                <h3 class="text-xs font-extrabold text-slate-900">Tren Penggunaan Kamar</h3>
-                <p class="text-[10px] text-slate-500 font-semibold">Aktivitas kamar terisi vs kosong/bersih, 7 hari terakhir</p>
-              </div>
-            </div>
-            <div class="h-44 relative"><canvas id="chart-room-trend"></canvas></div>
-          </div>
-          <div class="glass-card rounded-3xl p-4 shadow-sm space-y-2">
-            <div class="flex items-center gap-2">
-              <i data-lucide="users" class="w-4 h-4 text-indigo-600"></i>
-              <div>
-                <h3 class="text-xs font-extrabold text-slate-900">Grafik Kinerja Petugas</h3>
-                <p class="text-[10px] text-slate-500 font-semibold">Kebersihan &amp; Teknisi: tugas selesai vs berjalan</p>
-              </div>
-            </div>
-            <div class="h-44 relative"><canvas id="chart-staff-performance"></canvas></div>
           </div>
         </div>
 
@@ -812,7 +791,7 @@
             <table class="w-full text-[11px]">
               <thead>
                 <tr class="text-left text-slate-400 border-b border-slate-200">
-                  <th class="py-1.5">Periode</th>
+                  <th class="py-1.5">Kamar / Unit</th>
                   <th class="py-1.5 text-center">Dipakai</th>
                   <th class="py-1.5 text-center">Kosong</th>
                   <th class="py-1.5 text-right">Aktivitas</th>
@@ -823,18 +802,22 @@
           </div>
         </div>
 
-        <!-- TABEL KEDISIPLINAN -->
+        <!-- TABEL KINERJA PETUGAS KEBERSIHAN & TEKNISI -->
         <div class="glass-card rounded-3xl p-4 shadow-sm space-y-2.5">
-          <h3 class="text-xs font-extrabold text-slate-900 uppercase">Kedisiplinan Petugas &amp; Teknisi</h3>
+          <div>
+            <h3 class="text-xs font-extrabold text-slate-900 uppercase">Kinerja Petugas Kebersihan &amp; Teknisi</h3>
+            <p class="text-[10px] text-slate-500 font-semibold">Hanya menampilkan petugas kebersihan dan teknisi sesuai filter aktif.</p>
+          </div>
           <div class="overflow-x-auto">
-            <table class="w-full text-[11px]">
+            <table class="w-full text-[11px] min-w-[520px]">
               <thead>
                 <tr class="text-left text-slate-400 border-b border-slate-200">
                   <th class="py-1.5">Nama</th>
+                  <th class="py-1.5">Peran</th>
                   <th class="py-1.5 text-center">Tugas</th>
-                  <th class="py-1.5 text-center">Tepat</th>
-                  <th class="py-1.5 text-center">Ulang</th>
-                  <th class="py-1.5 text-right">Skor</th>
+                  <th class="py-1.5 text-center">Selesai</th>
+                  <th class="py-1.5 text-center">Berjalan/ Ulang</th>
+                  <th class="py-1.5 text-right">Rata Skor</th>
                 </tr>
               </thead>
               <tbody id="discipline-tbody"></tbody>
@@ -900,8 +883,8 @@
           <div class="flex items-center gap-2">
             <i data-lucide="wrench" class="w-4 h-4 text-purple-600"></i>
             <div>
-              <h3 class="text-xs font-extrabold text-slate-900 uppercase">Laporan Kerusakan Teknis</h3>
-              <p class="text-[10px] text-slate-500 font-semibold">Tiket perbaikan kamar dan status penanganan teknisi.</p>
+              <h3 class="text-xs font-extrabold text-slate-900 uppercase">Data Laporan Perbaikan / Kerusakan</h3>
+              <p class="text-[10px] text-slate-500 font-semibold">Seluruh tiket kerusakan kamar beserta status penanganan teknisi.</p>
             </div>
           </div>
           <div class="overflow-x-auto">
@@ -1476,6 +1459,6 @@
     </div>
   </div>
 
-  <script src="app.js?v=9.4"></script>
+  <script src="app.js?v=9.5"></script>
 </body>
 </html>
