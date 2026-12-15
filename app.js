@@ -4,11 +4,11 @@
 // Pengaturan Hak Akses Role, Sakelar Approval Ganda, & 5 Lapisan Keamanan
 // ============================================================================
 
-const APP_VERSION = '9.9.4';
+const APP_VERSION = '9.9.5';
 const SUPABASE_URL = 'https://ymxpxrrjxnujygabrhsg.supabase.co';
 const SUPABASE_ANON_KEY = 'sb_publishable_AXcmTZqRh9W-Qs0yoEcUdQ_bxLpar50';
 const AUTH_EMAIL_DOMAIN = '@ssmedika.local';
-const PUSH_EDGE_FUNCTION_NAME = 'send-push-notification';
+const PUSH_EDGE_FUNCTION_NAME = 'send-push-notif';
 
 const db = window.supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY, {
   auth: {
@@ -773,20 +773,24 @@ async function dispatchWebPushToRoles(targetRoles, payloadData) {
   if (!navigator.onLine || typeof db === 'undefined' || !db.functions) return;
   const roles = Array.from(new Set((Array.isArray(targetRoles) ? targetRoles : []).map(r => String(r).toLowerCase()).filter(Boolean)));
   if (roles.length === 0) return;
+  const bodyPayload = {
+    roles,
+    title: payloadData.title,
+    body: payloadData.body,
+    spokenText: payloadData.spokenText,
+    unit_name: payloadData.unit_name || '',
+    floor: payloadData.floor || '',
+    url: payloadData.url || getAppMainUrl(),
+    tag: payloadData.tag || ('cek-kamar-' + Date.now())
+  };
   try {
-    await db.functions.invoke(PUSH_EDGE_FUNCTION_NAME, {
-      body: {
-        roles,
-        title: payloadData.title,
-        body: payloadData.body,
-        spokenText: payloadData.spokenText,
-        unit_name: payloadData.unit_name || '',
-        floor: payloadData.floor || '',
-        url: payloadData.url || getAppMainUrl(),
-        tag: payloadData.tag || ('cek-kamar-' + Date.now())
-      }
-    });
-  } catch (e) {}
+    const { error } = await db.functions.invoke(PUSH_EDGE_FUNCTION_NAME, { body: bodyPayload });
+    if (error) {
+      await db.functions.invoke('send-push-notification', { body: bodyPayload }).catch(() => {});
+    }
+  } catch (e) {
+    try { await db.functions.invoke('send-push-notification', { body: bodyPayload }); } catch (_) {}
+  }
 }
 
 // ==================== KONFIGURASI SAKELAR APPROVAL GANDA & HAK AKSES ROLE ====================
