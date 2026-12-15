@@ -4,7 +4,7 @@
 // Pengaturan Hak Akses Role, Sakelar Approval Ganda, & 5 Lapisan Keamanan
 // ============================================================================
 
-const APP_VERSION = '9.5';
+const APP_VERSION = '9.6';
 const SUPABASE_URL = 'https://ymxpxrrjxnujygabrhsg.supabase.co';
 const SUPABASE_ANON_KEY = 'sb_publishable_AXcmTZqRh9W-Qs0yoEcUdQ_bxLpar50';
 const AUTH_EMAIL_DOMAIN = '@ssmedika.local';
@@ -717,12 +717,15 @@ async function dispatchWebPushToRoles(targetRoles, payloadData) {
 }
 
 // ==================== KONFIGURASI SAKELAR APPROVAL GANDA & HAK AKSES ROLE ====================
+const DOC_LINK_KEY = '__CONFIG_DOC_LINK__';
+
 function isSystemMetaCategory(category) {
   return [
     SHIFT_CATEGORY_KEY,
     APPROVAL_PERAWAT_KEY,
     APPROVAL_MANAJEMEN_KEY,
     ROLE_PERMISSIONS_KEY,
+    DOC_LINK_KEY,
     DAMAGE_CATEGORY_KEY,
     FIX_CHECKLIST_KEY,
     TEKNISI_CHECKLIST_KEY,
@@ -754,8 +757,159 @@ function syncSystemConfigFromItems() {
       }
     } catch (e) {}
   }
+  const cfgDoc = itemsData.find(i => i.category === DOC_LINK_KEY);
+  if (cfgDoc && cfgDoc.item_name) {
+    try {
+      const parsedDoc = JSON.parse(cfgDoc.item_name);
+      if (parsedDoc && typeof parsedDoc === 'object') {
+        localStorage.setItem('ck_doc_link_v9', JSON.stringify(parsedDoc));
+      }
+    } catch (e) {}
+  }
   renderApprovalToggleCard();
   renderRolePermissionsCard();
+  renderDocumentationLinkSection();
+}
+
+// ==================== DOKUMENTASI & PANDUAN LINK (TENTANG APLIKASI) ====================
+function getSavedDocumentationLink() {
+  const cfgDoc = (itemsData || []).find(i => i.category === DOC_LINK_KEY);
+  if (cfgDoc && cfgDoc.item_name) {
+    try {
+      const parsed = JSON.parse(cfgDoc.item_name);
+      if (parsed && parsed.url) return parsed;
+    } catch (e) {}
+  }
+  try {
+    const localDoc = JSON.parse(localStorage.getItem('ck_doc_link_v9') || 'null');
+    if (localDoc && localDoc.url) return localDoc;
+  } catch (e) {}
+  return { title: '', url: '', updated_at: '' };
+}
+
+function isValidHttpUrl(str) {
+  try {
+    const u = new URL(String(str || '').trim());
+    return u.protocol === 'https:' || u.protocol === 'http:';
+  } catch (e) {
+    return false;
+  }
+}
+
+function renderDocumentationLinkSection() {
+  const doc = getSavedDocumentationLink();
+  const badge = document.getElementById('doc-link-status-badge');
+  const viewerBox = document.getElementById('doc-link-viewer-box');
+  const adminBox = document.getElementById('doc-link-admin-box');
+  const titleInput = document.getElementById('about-doc-title-input');
+  const urlInput = document.getElementById('about-doc-url-input');
+  const clearBtn = document.getElementById('btn-clear-doc-link');
+
+  if (badge) {
+    if (doc.url) {
+      badge.textContent = 'Tautan Aktif';
+      badge.className = 'text-[9px] font-extrabold px-2 py-0.5 rounded-full bg-emerald-600 text-white';
+    } else {
+      badge.textContent = 'Belum Diatur';
+      badge.className = 'text-[9px] font-extrabold px-2 py-0.5 rounded-full bg-slate-200 text-slate-700';
+    }
+  }
+
+  if (viewerBox) {
+    if (doc.url) {
+      const safeTitle = escapeHtml(doc.title || 'Buku Panduan & Dokumentasi Aplikasi');
+      const safeUrl = escapeHtml(doc.url);
+      viewerBox.innerHTML = `
+        <div class="rounded-xl bg-white border border-amber-200 p-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
+          <div class="min-w-0">
+            <p class="text-xs font-extrabold text-slate-900 break-words">${safeTitle}</p>
+            <p class="text-[10px] text-slate-500 break-all mt-0.5">${safeUrl}</p>
+          </div>
+          <a href="${safeUrl}" target="_blank" rel="noopener noreferrer" class="shrink-0 inline-flex items-center justify-center gap-1.5 px-3 py-2 bg-amber-600 hover:bg-amber-700 text-white rounded-xl text-[11px] font-extrabold shadow-sm">
+            <i data-lucide="external-link" class="w-3.5 h-3.5"></i> Buka Dokumentasi
+          </a>
+        </div>
+      `;
+    } else {
+      viewerBox.innerHTML = `<p class="text-[11px] text-slate-600">Belum ada tautan dokumentasi yang diterapkan.${isManagerRole() ? ' Silakan masukkan link dokumentasi di bawah ini.' : ' Hubungi Manajemen untuk menambahkan link panduan.'}</p>`;
+    }
+  }
+
+  if (adminBox) {
+    if (isManagerRole()) {
+      adminBox.classList.remove('hidden');
+      if (titleInput && document.activeElement !== titleInput) titleInput.value = doc.title || '';
+      if (urlInput && document.activeElement !== urlInput) urlInput.value = doc.url || '';
+      if (clearBtn) clearBtn.classList.toggle('hidden', !doc.url);
+    } else {
+      adminBox.classList.add('hidden');
+    }
+  }
+  if (window.lucide) lucide.createIcons();
+}
+
+function openAboutModal() {
+  renderDocumentationLinkSection();
+  const fb = document.getElementById('doc-link-feedback');
+  if (fb) fb.classList.add('hidden');
+  openModalWithHistory('modal-about');
+  if (window.lucide) lucide.createIcons();
+}
+
+async function saveDocumentationLink() {
+  if (!isManagerRole()) return alert('Hanya akun Manajemen yang dapat mengatur link dokumentasi.');
+  const titleInput = document.getElementById('about-doc-title-input');
+  const urlInput = document.getElementById('about-doc-url-input');
+  const fb = document.getElementById('doc-link-feedback');
+  const btn = document.getElementById('btn-save-doc-link');
+
+  const title = sanitizeInput(titleInput?.value || 'Buku Panduan & SOP Aplikasi', 80) || 'Buku Panduan & SOP Aplikasi';
+  let rawUrl = String(urlInput?.value || '').trim();
+  if (rawUrl && !/^https?:\/\//i.test(rawUrl)) {
+    rawUrl = 'https://' + rawUrl;
+  }
+  if (!rawUrl || !isValidHttpUrl(rawUrl)) {
+    if (fb) {
+      fb.textContent = 'Masukkan URL dokumentasi yang valid (contoh: https://drive.google.com/...).';
+      fb.className = 'text-[10.5px] font-bold text-rose-600';
+      fb.classList.remove('hidden');
+    }
+    return;
+  }
+
+  const payload = { title, url: rawUrl, updated_at: new Date().toISOString() };
+  if (btn) btn.disabled = true;
+  try {
+    localStorage.setItem('ck_doc_link_v9', JSON.stringify(payload));
+    await upsertSystemConfigItem(DOC_LINK_KEY, JSON.stringify(payload));
+    await logAuditEvent('Simpan Link Dokumentasi', title, rawUrl);
+    await loadAllData();
+    renderDocumentationLinkSection();
+    if (fb) {
+      fb.textContent = 'Tautan dokumentasi berhasil disimpan dan diterapkan untuk seluruh pengguna.';
+      fb.className = 'text-[10.5px] font-bold text-emerald-700';
+      fb.classList.remove('hidden');
+    }
+  } catch (err) {
+    if (fb) {
+      fb.textContent = 'Tersimpan lokal, namun gagal sinkron ke server: ' + (err?.message || err);
+      fb.className = 'text-[10.5px] font-bold text-amber-700';
+      fb.classList.remove('hidden');
+    }
+  } finally {
+    if (btn) btn.disabled = false;
+  }
+}
+
+async function clearDocumentationLink() {
+  if (!isManagerRole()) return;
+  if (!confirm('Hapus tautan dokumentasi dari menu Tentang Aplikasi?')) return;
+  const payload = { title: '', url: '', updated_at: new Date().toISOString() };
+  localStorage.removeItem('ck_doc_link_v9');
+  await upsertSystemConfigItem(DOC_LINK_KEY, JSON.stringify(payload));
+  await logAuditEvent('Hapus Link Dokumentasi', '-', 'Dihapus oleh Manajemen');
+  await loadAllData();
+  renderDocumentationLinkSection();
 }
 
 function renderApprovalToggleCard() {
@@ -3849,10 +4003,11 @@ function openMasterEdit(kind, id) {
   let html = '';
 
   if (kind === 'user') {
-    html += masterFieldRow('Nama Lengkap', `<input id="me-fullname" class="${masterEditInputCls}" maxlength="60" value="${escapeHtml(rec.full_name || '')}" />`);
-    html += masterFieldRow('Username (tetap)', `<input id="me-username" class="${masterEditInputCls} bg-slate-100" maxlength="35" value="${escapeHtml(rec.username || '')}" disabled />`);
-    html += masterFieldRow('Role', `<select id="me-role" class="${masterEditInputCls}">${['petugas','teknisi','perawat','dapur','security','manajemen'].map(r => `<option value="${r}" ${r === rec.role ? 'selected' : ''}>${roleLabel(r)}</option>`).join('')}</select>`);
-    html += masterFieldRow('Password Baru (kosongkan jika tidak berubah)', `<input id="me-password" type="password" class="${masterEditInputCls}" maxlength="64" placeholder="••••••••" autocomplete="new-password" />`);
+    html += masterFieldRow('Nama Lengkap', `<input id="me-fullname" class="${masterEditInputCls}" maxlength="60" required value="${escapeHtml(rec.full_name || '')}" />`);
+    html += masterFieldRow('Username Login', `<input id="me-username" class="${masterEditInputCls}" maxlength="35" required value="${escapeHtml(rec.username || '')}" />`);
+    html += masterFieldRow('Role / Jabatan', `<select id="me-role" class="${masterEditInputCls}">${['petugas','teknisi','perawat','dapur','security','manajemen'].map(r => `<option value="${r}" ${r === rec.role ? 'selected' : ''}>${roleLabel(r)}</option>`).join('')}</select>`);
+    html += masterFieldRow('Status Akun', `<select id="me-active" class="${masterEditInputCls}"><option value="true" ${rec.is_active !== false ? 'selected' : ''}>● Aktif (Bisa Login)</option><option value="false" ${rec.is_active === false ? 'selected' : ''}>● Nonaktif (Blokir Login)</option></select>`);
+    html += masterFieldRow('Password Baru (kosongkan jika tidak berubah)', `<input id="me-password" type="password" class="${masterEditInputCls}" maxlength="64" placeholder="Minimal 6 karakter..." autocomplete="new-password" />`);
   } else if (kind === 'unit') {
     html += masterFieldRow('Kode Kamar', `<input id="me-code" class="${masterEditInputCls}" maxlength="20" value="${escapeHtml(rec.unit_code || '')}" />`);
     html += masterFieldRow('Nama Kamar', `<input id="me-name" class="${masterEditInputCls}" maxlength="50" value="${escapeHtml(rec.unit_name || '')}" />`);
@@ -3889,18 +4044,42 @@ document.getElementById('form-master-edit')?.addEventListener('submit', async (e
   try {
     if (kind === 'user') {
       const fullName = sanitizeInput(document.getElementById('me-fullname').value, 60);
+      const newUsername = sanitizeInput(document.getElementById('me-username')?.value || rec.username, 35).toLowerCase();
       const role = sanitizeInput(document.getElementById('me-role').value, 24).toLowerCase();
+      const isActive = document.getElementById('me-active')?.value !== 'false';
       const password = String(document.getElementById('me-password').value || '').trim();
-      const payload = { p_action: 'update', p_username: rec.username, p_full_name: fullName, p_role: role };
-      if (password) payload.p_password = password;
+
+      if (fullName.length < 2) return alert('Nama lengkap minimal 2 karakter.');
+      if (!/^[a-z0-9_.]{3,35}$/.test(newUsername)) return alert('Username hanya boleh huruf kecil, angka, titik, atau garis bawah (3–35 karakter).');
+      if (usersData.some(u => String(u.id) !== String(rec.id) && String(u.username || '').toLowerCase() === newUsername)) {
+        return alert('Username "' + newUsername + '" sudah digunakan akun lain.');
+      }
+      if (password && password.length < 6) return alert('Password baru minimal 6 karakter.');
+
+      const payload = {
+        p_action: 'update',
+        p_username: newUsername,
+        p_password: password || '',
+        p_full_name: fullName,
+        p_role: role,
+        p_user_id: rec.id,
+        p_is_active: isActive
+      };
       const { error } = await db.rpc('admin_manage_user', payload);
       if (error) {
-        const fb = await db.from('app_users').update({ full_name: fullName, role }).eq('id', rec.id);
-        if (fb.error) return alert('Gagal memperbarui akun: ' + error.message + ' (fallback: ' + fb.error.message + ')');
-        await logAuditEvent('Edit Profil Akun (fallback)', rec.username, `Role: ${roleLabel(role)}`);
-        alert('Profil akun diperbarui. Catatan: RPC pengaturan penuh tidak merespons (' + error.message + '); password tidak diubah.');
+        const fb = await db.from('app_users').update({
+          username: newUsername,
+          full_name: fullName,
+          role,
+          is_active: isActive
+        }).eq('id', rec.id);
+        if (fb.error) return alert('Gagal memperbarui akun: ' + error.message + ' | ' + fb.error.message);
+        await logAuditEvent('Edit Profil Akun', newUsername, `Role: ${roleLabel(role)}, Aktif: ${isActive}`);
+        if (password) {
+          alert('Profil akun berhasil diperbarui, tetapi reset password memerlukan SQL terbaru (supabase-security-v9.sql) dijalankan di Supabase SQL Editor.');
+        }
       } else {
-        await logAuditEvent('Edit Akun Pengguna', rec.username, `Role: ${roleLabel(role)}`);
+        await logAuditEvent('Edit Akun Pengguna', newUsername, `Role: ${roleLabel(role)}, Aktif: ${isActive}`);
       }
     } else if (kind === 'unit') {
       const code = sanitizeInput(document.getElementById('me-code').value, 20);
@@ -3947,51 +4126,85 @@ document.getElementById('form-master-edit')?.addEventListener('submit', async (e
 document.getElementById('form-add-user')?.addEventListener('submit', async (e) => {
   e.preventDefault();
   const errBox = document.getElementById('form-user-error');
+  const okBox = document.getElementById('form-user-success');
   const btn = document.getElementById('btn-save-user');
-  const showError = (msg) => { if (errBox) { errBox.textContent = msg; errBox.classList.remove('hidden'); } };
+  const showError = (msg) => {
+    if (okBox) okBox.classList.add('hidden');
+    if (errBox) { errBox.textContent = msg; errBox.classList.remove('hidden'); }
+  };
+  const showSuccess = (msg) => {
+    if (errBox) errBox.classList.add('hidden');
+    if (okBox) { okBox.textContent = msg; okBox.classList.remove('hidden'); }
+  };
   if (errBox) errBox.classList.add('hidden');
+  if (okBox) okBox.classList.add('hidden');
   if (!isManagerRole()) return showError('Hanya akun Manajemen yang dapat menambah pengguna.');
 
   const fullName = sanitizeInput(document.getElementById('new-user-fullname').value, 60);
-  const username = sanitizeInput(document.getElementById('new-user-username').value, 40).toLowerCase();
+  const username = sanitizeInput(document.getElementById('new-user-username').value, 35).toLowerCase();
   const password = String(document.getElementById('new-user-password').value || '').trim();
   const role = sanitizeInput(document.getElementById('new-user-role').value, 24).toLowerCase();
 
-  if (fullName.length < 3) return showError('Nama lengkap minimal 3 karakter.');
-  if (!/^[a-z0-9_.]{3,40}$/.test(username)) return showError('Username hanya boleh huruf kecil, angka, titik, atau garis bawah (3–40 karakter).');
+  if (fullName.length < 2) return showError('Nama lengkap minimal 2 karakter.');
+  if (!/^[a-z0-9_.]{3,35}$/.test(username)) return showError('Username hanya boleh huruf kecil, angka, titik, atau garis bawah (3–35 karakter).');
   if (usersData.some(u => String(u.username || '').toLowerCase() === username)) return showError('Username "' + username + '" sudah dipakai akun lain.');
   if (password.length < 6) return showError('Password minimal 6 karakter demi keamanan.');
 
-  const oldLabel = btn?.textContent;
-  if (btn) { btn.disabled = true; btn.textContent = 'Menyimpan...'; }
+  const oldHtml = btn?.innerHTML;
+  if (btn) { btn.disabled = true; btn.textContent = 'Menyimpan Akun...'; }
   try {
     const { error } = await db.rpc('admin_manage_user', {
       p_action: 'create',
       p_username: username,
       p_password: password,
       p_full_name: fullName,
-      p_role: role
+      p_role: role,
+      p_user_id: null,
+      p_is_active: true
     });
+
     if (error) {
-      const fb = await db.from('app_users').insert([{ username, full_name: fullName, role, is_active: true }]).select();
+      // Fallback 1: Coba signUp via klien sekunder tanpa memutus sesi Manajemen yang sedang aktif
+      let createdAuthId = null;
+      try {
+        const tempClient = window.supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY, {
+          auth: { persistSession: false, autoRefreshToken: false, detectSessionInUrl: false }
+        });
+        const email = username.includes('@') ? username : `${username}${AUTH_EMAIL_DOMAIN}`;
+        const signRes = await tempClient.auth.signUp({
+          email,
+          password,
+          options: { data: { full_name: fullName, role } }
+        });
+        if (signRes?.data?.user?.id) createdAuthId = signRes.data.user.id;
+      } catch (signErr) {}
+
+      const insertPayload = { username, full_name: fullName, role, is_active: true };
+      if (createdAuthId) insertPayload.auth_user_id = createdAuthId;
+      const fb = await db.from('app_users').insert([insertPayload]).select();
       if (fb.error) {
-        showError('Gagal menyimpan akun. RPC: ' + error.message + ' | Profil: ' + fb.error.message);
+        showError('Gagal menyimpan akun: ' + (fb.error.message || error.message));
         return;
       }
-      await logAuditEvent('Tambah Profil Akun (fallback)', username, `Role: ${roleLabel(role)}`);
-      await loadAllData();
+      await logAuditEvent('Tambah Akun Pengguna', username, `Role: ${roleLabel(role)}`);
       e.target.reset();
-      showError('Profil akun dibuat, tetapi fungsi pembuat akun Supabase (admin_manage_user) tidak merespons: ' + error.message + '. Hubungi admin untuk mengaktifkan login & password akun ini.');
+      await loadAllData();
+      if (createdAuthId) {
+        showSuccess(`Akun ${fullName} (@${username}) — ${roleLabel(role)} berhasil dibuat dan siap digunakan login.`);
+      } else {
+        showSuccess(`Profil ${fullName} (@${username}) berhasil ditambahkan. Jika belum bisa login, jalankan file supabase-security-v9.sql di Supabase SQL Editor.`);
+      }
       return;
     }
+
     await logAuditEvent('Tambah Akun Pengguna', username, `Role: ${roleLabel(role)}`);
     e.target.reset();
     await loadAllData();
-    alert(`Akun ${fullName} (${roleLabel(role)}) berhasil dibuat.`);
+    showSuccess(`Akun ${fullName} (@${username}) — ${roleLabel(role)} berhasil dibuat dan siap digunakan login.`);
   } catch (err) {
     showError('Terjadi kesalahan: ' + (err?.message || err));
   } finally {
-    if (btn) { btn.disabled = false; btn.textContent = oldLabel; }
+    if (btn) { btn.disabled = false; if (oldHtml) btn.innerHTML = oldHtml; }
   }
 });
 
@@ -4244,6 +4457,50 @@ function initExportPeriodInputs() {
 }
 
 let analyticsTrafficChart = null;
+let analyticsRoomTrendChart = null;
+let analyticsStaffPerfChart = null;
+let analyticsTrendGrouping = 'auto';
+let analyticsPerfRoleFilter = 'all';
+let analyticsUsageFilter = 'all';
+let analyticsNurseRespFilter = 'all';
+let analyticsComplianceRoleFilter = 'all';
+let analyticsRepairStatusFilter = 'all';
+
+function setTrendChartGrouping(mode) {
+  analyticsTrendGrouping = mode;
+  ['auto', 'daily', 'monthly'].forEach(k => document.getElementById(`trend-grp-${k}`)?.classList.toggle('subtab-btn-active', k === mode));
+  renderRoomUsageTrendChart(getFilteredExportRows());
+}
+
+function setPerfChartRoleFilter(role) {
+  analyticsPerfRoleFilter = role;
+  ['all', 'petugas', 'teknisi'].forEach(k => document.getElementById(`perf-role-${k}`)?.classList.toggle('subtab-btn-active', k === role));
+  renderAnalyticsMasterTables(getFilteredExportRows());
+}
+
+function setUsageTableFilter(flt) {
+  analyticsUsageFilter = flt;
+  ['all', 'terpakai', 'kosong', 'proses'].forEach(k => document.getElementById(`usage-flt-${k}`)?.classList.toggle('subtab-btn-active', k === flt));
+  renderAnalyticsMasterTables(getFilteredExportRows());
+}
+
+function setNurseRespFilter(flt) {
+  analyticsNurseRespFilter = flt;
+  ['all', 'kebersihan', 'teknisi'].forEach(k => document.getElementById(`resp-flt-${k}`)?.classList.toggle('subtab-btn-active', k === flt));
+  renderNurseResponseTable(getFilteredExportRows());
+}
+
+function setComplianceRoleFilter(flt) {
+  analyticsComplianceRoleFilter = flt;
+  ['all', 'petugas', 'teknisi'].forEach(k => document.getElementById(`comp-flt-${k}`)?.classList.toggle('subtab-btn-active', k === flt));
+  renderComplianceTable(getFilteredExportRows());
+}
+
+function setRepairTableFilter(flt) {
+  analyticsRepairStatusFilter = flt;
+  ['all', 'menunggu', 'proses', 'selesai'].forEach(k => document.getElementById(`rep-flt-${k}`)?.classList.toggle('subtab-btn-active', k === flt));
+  renderRepairTable(getFilteredExportRows());
+}
 
 function avgNumeric(arr) {
   const nums = arr.filter(n => typeof n === 'number' && !isNaN(n));
@@ -4264,7 +4521,7 @@ function getFilteredUnits() {
   return unitsData.filter(u => normalizeText(u.unit_name) === normalizeText(unit));
 }
 
-// Diagram pie pemakaian kamar: Terisi / Kosong / Maintenance
+// Diagram komposisi status kamar: Terisi / Kosong / Maintenance
 function renderTrafficChart() {
   const canvas = document.getElementById('chart-status');
   if (!canvas) return;
@@ -4282,7 +4539,7 @@ function renderTrafficChart() {
     analyticsTrafficChart = new Chart(canvas.getContext('2d'), {
       type: 'doughnut',
       data: {
-        labels: ['Terisi / Siap Digunakan', 'Kosong', 'Maintenance'],
+        labels: ['Terpakai / Siap / Proses', 'Kosong', 'Maintenance'],
         datasets: [{
           data: [terisi, kosong, maintenance],
           backgroundColor: ['#0d9488', '#38bdf8', '#94a3b8'],
@@ -4295,7 +4552,7 @@ function renderTrafficChart() {
         maintainAspectRatio: false,
         cutout: '60%',
         plugins: {
-          legend: { position: 'bottom', labels: { boxWidth: 10, font: { size: 9 }, color: '#475569' } },
+          legend: { position: 'bottom', labels: { boxWidth: 10, font: { size: 9.5 }, color: '#475569' } },
           tooltip: { callbacks: { label: (c) => ` ${c.label}: ${c.parsed} kamar` } }
         }
       }
@@ -4322,6 +4579,151 @@ function renderTrafficChart() {
   });
 }
 
+// 1. GRAFIK TREN PENGGUNAAN KAMAR
+function renderRoomUsageTrendChart(rows) {
+  const canvas = document.getElementById('chart-room-trend');
+  const pillsBox = document.getElementById('room-trend-summary-pills');
+  if (!canvas) return;
+
+  const sm = parseInt(document.getElementById('export-start-month')?.value || '1', 10) || 1;
+  const sy = parseInt(document.getElementById('export-start-year')?.value || new Date().getFullYear(), 10);
+  const em = parseInt(document.getElementById('export-end-month')?.value || '12', 10) || 12;
+  const ey = parseInt(document.getElementById('export-end-year')?.value || new Date().getFullYear(), 10);
+  const sameMonth = (sm === em && sy === ey);
+  const useDaily = analyticsTrendGrouping === 'daily' || (analyticsTrendGrouping === 'auto' && sameMonth);
+
+  const buckets = {};
+  const bucketOrder = [];
+
+  if (useDaily) {
+    const targetYear = ey;
+    const targetMonth = em;
+    const daysInMonth = new Date(targetYear, targetMonth, 0).getDate();
+    for (let d = 1; d <= daysInMonth; d++) {
+      const key = `${targetYear}-${String(targetMonth).padStart(2, '0')}-${String(d).padStart(2, '0')}`;
+      buckets[key] = { label: `${d} ${BULAN_NAMA_ID[targetMonth - 1].slice(0, 3)}`, permintaan: 0, siap: 0, pulang: 0 };
+      bucketOrder.push(key);
+    }
+  } else {
+    let curY = sy, curM = sm;
+    let guard = 0;
+    while ((curY < ey || (curY === ey && curM <= em)) && guard < 36) {
+      const key = `${curY}-${String(curM).padStart(2, '0')}`;
+      buckets[key] = { label: `${BULAN_NAMA_ID[curM - 1].slice(0, 3)} ${String(curY).slice(2)}`, permintaan: 0, siap: 0, pulang: 0 };
+      bucketOrder.push(key);
+      curM++;
+      if (curM > 12) { curM = 1; curY++; }
+      guard++;
+    }
+  }
+
+  let totPermintaan = 0, totSiap = 0, totPulang = 0;
+  rows.forEach(r => {
+    if (!r || !r.created_at) return;
+    const d = new Date(r.created_at);
+    if (isNaN(d)) return;
+    const key = useDaily
+      ? `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
+      : `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`;
+    if (!buckets[key]) {
+      buckets[key] = {
+        label: useDaily ? `${d.getDate()} ${BULAN_NAMA_ID[d.getMonth()].slice(0, 3)}` : `${BULAN_NAMA_ID[d.getMonth()].slice(0, 3)} ${String(d.getFullYear()).slice(2)}`,
+        permintaan: 0, siap: 0, pulang: 0
+      };
+      bucketOrder.push(key);
+    }
+
+    const nStr = String(r.notes || '');
+    const sStr = String(r.shift || '');
+    if (nStr.includes('[REQ_TYPE: siapkan]') || sStr.startsWith('Siapkan Kamar')) {
+      buckets[key].permintaan++;
+      totPermintaan++;
+    } else if (nStr.includes('[REQ_TYPE: pulang]') || nStr.includes(CHECKOUT_RECORD_TAG) || sStr.startsWith('Pasien Pulang')) {
+      buckets[key].pulang++;
+      totPulang++;
+    } else if (!isRepairRecord(r) && !isNurseRequestRecord(r) && !isDapurInfoRecord(r) && !isDapurMealRecord(r)) {
+      if (isInspectionOfficiallyApproved(r) || r.final_status === 'siap') {
+        buckets[key].siap++;
+        totSiap++;
+      }
+    }
+  });
+
+  if (pillsBox) {
+    pillsBox.innerHTML = `
+      <div class="rounded-xl bg-sky-50 border border-sky-100 p-2">
+        <span class="block text-[9.5px] font-bold text-sky-700">Permintaan Siapkan</span>
+        <strong class="text-xs font-extrabold text-sky-800">${totPermintaan}×</strong>
+      </div>
+      <div class="rounded-xl bg-teal-50 border border-teal-100 p-2">
+        <span class="block text-[9.5px] font-bold text-teal-700">Kamar Siap Pakai</span>
+        <strong class="text-xs font-extrabold text-teal-800">${totSiap}×</strong>
+      </div>
+      <div class="rounded-xl bg-amber-50 border border-amber-100 p-2">
+        <span class="block text-[9.5px] font-bold text-amber-700">Pasien Pulang</span>
+        <strong class="text-xs font-extrabold text-amber-800">${totPulang}×</strong>
+      </div>
+    `;
+  }
+
+  const labels = bucketOrder.map(k => buckets[k].label);
+  const dataPermintaan = bucketOrder.map(k => buckets[k].permintaan);
+  const dataSiap = bucketOrder.map(k => buckets[k].siap);
+  const dataPulang = bucketOrder.map(k => buckets[k].pulang);
+
+  if (typeof Chart !== 'undefined') {
+    if (analyticsRoomTrendChart) { analyticsRoomTrendChart.destroy(); analyticsRoomTrendChart = null; }
+    analyticsRoomTrendChart = new Chart(canvas.getContext('2d'), {
+      type: 'line',
+      data: {
+        labels,
+        datasets: [
+          {
+            label: 'Permintaan Siapkan Kamar',
+            data: dataPermintaan,
+            borderColor: '#0284c7',
+            backgroundColor: 'rgba(2, 132, 199, 0.12)',
+            tension: 0.35,
+            fill: true,
+            pointRadius: 3
+          },
+          {
+            label: 'Kamar Siap Pakai',
+            data: dataSiap,
+            borderColor: '#0d9488',
+            backgroundColor: 'rgba(13, 148, 136, 0.14)',
+            tension: 0.35,
+            fill: true,
+            pointRadius: 3
+          },
+          {
+            label: 'Pasien Pulang',
+            data: dataPulang,
+            borderColor: '#f59e0b',
+            backgroundColor: 'rgba(245, 158, 11, 0.1)',
+            tension: 0.35,
+            fill: false,
+            pointRadius: 3
+          }
+        ]
+      },
+      options: {
+        responsive: true,
+        maintainAspectRatio: false,
+        interaction: { mode: 'index', intersect: false },
+        plugins: {
+          legend: { position: 'bottom', labels: { boxWidth: 10, font: { size: 9.5 }, color: '#334155' } }
+        },
+        scales: {
+          x: { ticks: { font: { size: 9 }, maxRotation: 0, autoSkip: true, maxTicksLimit: 10 }, grid: { display: false } },
+          y: { beginAtZero: true, ticks: { precision: 0, font: { size: 9.5 } }, grid: { color: '#f1f5f9' } }
+        }
+      }
+    });
+  }
+}
+
+// 2. GRAFIK KINERJA PETUGAS & 3. TABEL INFORMASI KAMAR TERPAKAI / KOSONG
 function renderAnalyticsMasterTables(rows) {
   const checklistRows = rows.filter(r => !isRepairRecord(r) && !isNurseRequestRecord(r) && !isDapurInfoRecord(r) && !isDapurMealRecord(r));
   const avgScore = avgNumeric(checklistRows.map(r => r.readiness_score));
@@ -4332,58 +4734,144 @@ function renderAnalyticsMasterTables(rows) {
   const timeEl = document.getElementById('analytic-avg-time');
   if (timeEl) timeEl.textContent = avgSec === null ? '—' : formatDurationSeconds(avgSec);
 
+  // 3. TABEL INFORMASI KAMAR TERPAKAI DAN KOSONG
   const usageBody = document.getElementById('room-usage-period-tbody');
+  const usageSummaryLine = document.getElementById('room-usage-summary-line');
   if (usageBody) {
+    const allFilteredUnits = getFilteredUnits();
+    let cntTerpakai = 0, cntKosong = 0, cntProses = 0;
+
+    const enriched = allFilteredUnits.map(u => {
+      const eff = getEffectiveUnitStatus(u);
+      const unitRows = rows.filter(r =>
+        String(r.unit_id || '') === String(u.id) || normalizeText(r.unit_name) === normalizeText(u.unit_name)
+      );
+      const latestRec = unitRows[0] || (inspectionsData || []).find(r =>
+        String(r.unit_id || '') === String(u.id) || normalizeText(r.unit_name) === normalizeText(u.unit_name)
+      );
+      const isKosong = eff === 'kosong';
+      const isProses = ['proses_disiapkan', 'pending_approval', 'pending_approval_mgmt', 'perlu_perbaikan', 'maintenance', 'dibersihkan'].includes(eff);
+      if (isKosong) cntKosong++;
+      else if (isProses) cntProses++;
+      else cntTerpakai++;
+      return { u, eff, unitRows, latestRec, isKosong, isProses };
+    });
+
+    if (usageSummaryLine) {
+      usageSummaryLine.innerHTML = `Total: <strong id="rekap-total-unit-badge">${allFilteredUnits.length}</strong> Kamar • <span class="text-emerald-700 font-extrabold">Terpakai/Siap: ${cntTerpakai}</span> • <span class="text-sky-700 font-extrabold">Kosong: ${cntKosong}</span> • <span class="text-amber-700 font-extrabold">Proses/Maint: ${cntProses}</span>`;
+    }
+
+    const visibleUnits = enriched.filter(item => {
+      if (analyticsUsageFilter === 'terpakai') return !item.isKosong && !item.isProses;
+      if (analyticsUsageFilter === 'kosong') return item.isKosong;
+      if (analyticsUsageFilter === 'proses') return item.isProses;
+      return true;
+    });
+
     const statusBadge = (eff) => {
       const map = {
-        siap: ['Siap Pakai', 'bg-emerald-50 text-emerald-700'],
-        kosong: ['Kosong', 'bg-sky-50 text-sky-700'],
-        proses_disiapkan: ['Disiapkan', 'bg-amber-50 text-amber-700'],
-        pending_approval: ['Menunggu Approve', 'bg-amber-50 text-amber-700'],
-        pending_approval_mgmt: ['Approve Manajemen', 'bg-amber-50 text-amber-700'],
-        perlu_perbaikan: ['Perlu Perbaikan', 'bg-rose-50 text-rose-700'],
-        maintenance: ['Maintenance', 'bg-slate-100 text-slate-600'],
-        dibersihkan: ['Dibersihkan', 'bg-teal-50 text-teal-700']
+        siap: ['Terpakai / Siap Pakai', 'bg-emerald-100 text-emerald-800 border-emerald-200'],
+        kosong: ['Kosong', 'bg-sky-100 text-sky-800 border-sky-200'],
+        proses_disiapkan: ['Sedang Disiapkan', 'bg-amber-100 text-amber-800 border-amber-200'],
+        pending_approval: ['Menunggu Approve', 'bg-indigo-100 text-indigo-800 border-indigo-200'],
+        pending_approval_mgmt: ['Approve Manajemen', 'bg-indigo-100 text-indigo-800 border-indigo-200'],
+        perlu_perbaikan: ['Perlu Perbaikan', 'bg-rose-100 text-rose-800 border-rose-200'],
+        maintenance: ['Maintenance', 'bg-purple-100 text-purple-800 border-purple-200'],
+        dibersihkan: ['Dibersihkan', 'bg-teal-100 text-teal-800 border-teal-200']
       };
-      const [label, cls] = map[eff] || [eff, 'bg-slate-100 text-slate-600'];
-      return `<span class="ml-1.5 text-[9px] font-extrabold px-1.5 py-0.5 rounded-full ${cls}">${label}</span>`;
+      const [label, cls] = map[eff] || [eff, 'bg-slate-100 text-slate-700 border-slate-200'];
+      return `<span class="inline-flex items-center text-[9.5px] font-extrabold px-2 py-0.5 rounded-full border ${cls}">${label}</span>`;
     };
-    usageBody.innerHTML = getFilteredUnits().map(u => {
-      const eff = getEffectiveUnitStatus(u);
-      const terisi = eff !== 'kosong';
-      const aktivitas = rows.filter(r =>
-        String(r.unit_id || '') === String(u.id) || normalizeText(r.unit_name) === normalizeText(u.unit_name)
-      ).length;
+
+    usageBody.innerHTML = visibleUnits.map(({ u, eff, unitRows, latestRec }) => {
+      const lastInfo = latestRec
+        ? `${escapeHtml(latestRec.inspector_name || '-')} • ${formatPreviewDate(latestRec.created_at)}`
+        : 'Belum ada riwayat aktivitas';
       return `<tr class="border-t border-slate-100">
-        <td class="py-1.5 font-bold text-slate-700">${escapeHtml(u.unit_name)}<span class="text-[9.5px] text-slate-400 font-semibold"> (${escapeHtml(u.unit_code || '-')})</span>${statusBadge(eff)}</td>
-        <td class="py-1.5 text-center">${terisi ? '<span class="text-emerald-600 font-extrabold">●</span>' : '<span class="text-slate-300">–</span>'}</td>
-        <td class="py-1.5 text-center">${eff === 'kosong' ? '<span class="text-sky-600 font-extrabold">●</span>' : '<span class="text-slate-300">–</span>'}</td>
-        <td class="py-1.5 text-right font-extrabold text-slate-700">${aktivitas}</td>
+        <td class="py-2 font-bold text-slate-800">
+          ${escapeHtml(u.unit_name)}
+          <span class="block text-[9.5px] text-slate-400 font-semibold">${escapeHtml(u.unit_code || '-')} • ${escapeHtml(u.floor || '-')}</span>
+        </td>
+        <td class="py-2 text-center">${statusBadge(eff)}</td>
+        <td class="py-2 text-[10.5px] text-slate-600">${lastInfo}</td>
+        <td class="py-2 text-right font-extrabold text-slate-800">${unitRows.length}×</td>
       </tr>`;
-    }).join('') || '<tr><td colspan="4" class="py-2 text-center text-[10.5px] text-slate-400">Belum ada data kamar pada filter ini.</td></tr>';
+    }).join('') || '<tr><td colspan="4" class="py-3 text-center text-[10.5px] text-slate-400">Tidak ada kamar pada kategori filter ini.</td></tr>';
+  }
+
+  // 2. GRAFIK & TABEL KINERJA PETUGAS (KEBERSIHAN & TEKNISI)
+  const byName = {};
+  rows.forEach(r => {
+    const role = (r.inspector_role || '').toLowerCase();
+    if (!['petugas', 'teknisi'].includes(role)) return;
+    if (analyticsPerfRoleFilter !== 'all' && role !== analyticsPerfRoleFilter) return;
+    const name = String(r.inspector_name || '').trim() || (role === 'teknisi' ? 'Teknisi' : 'Petugas');
+    const key = `${role}::${name}`;
+    if (!byName[key]) byName[key] = { name, role, total: 0, selesai: 0, berjalan: 0, scores: [] };
+    const b = byName[key];
+    b.total++;
+    if (isRepairRecord(r)) {
+      if (getRepairTaskStatus(r) === 'selesai') b.selesai++;
+      else b.berjalan++;
+    } else {
+      if (isInspectionOfficiallyApproved(r)) b.selesai++;
+      else b.berjalan++;
+    }
+    if (typeof r.readiness_score === 'number') b.scores.push(r.readiness_score);
+  });
+  const perfArr = Object.values(byName).sort((a, b) => b.total - a.total).slice(0, 15);
+
+  const perfCanvas = document.getElementById('chart-staff-performance');
+  if (perfCanvas && typeof Chart !== 'undefined') {
+    if (analyticsStaffPerfChart) { analyticsStaffPerfChart.destroy(); analyticsStaffPerfChart = null; }
+    const chartSlice = perfArr.slice(0, 10);
+    analyticsStaffPerfChart = new Chart(perfCanvas.getContext('2d'), {
+      type: 'bar',
+      data: {
+        labels: chartSlice.length ? chartSlice.map(x => `${x.name} (${x.role === 'teknisi' ? 'Tek' : 'Keb'})`) : ['Belum ada data'],
+        datasets: [
+          {
+            label: 'Tugas Selesai',
+            data: chartSlice.length ? chartSlice.map(x => x.selesai) : [0],
+            backgroundColor: '#10b981',
+            borderRadius: 6
+          },
+          {
+            label: 'Berjalan / Revisi',
+            data: chartSlice.length ? chartSlice.map(x => x.berjalan) : [0],
+            backgroundColor: '#f59e0b',
+            borderRadius: 6
+          },
+          {
+            label: 'Rata Skor (%)',
+            data: chartSlice.length ? chartSlice.map(x => { const a = avgNumeric(x.scores); return a === null ? 0 : Math.round(a); }) : [0],
+            type: 'line',
+            borderColor: '#4f46e5',
+            backgroundColor: '#4f46e5',
+            yAxisID: 'y1',
+            tension: 0.3,
+            pointRadius: 4
+          }
+        ]
+      },
+      options: {
+        responsive: true,
+        maintainAspectRatio: false,
+        plugins: {
+          legend: { position: 'bottom', labels: { boxWidth: 10, font: { size: 9.5 }, color: '#334155' } }
+        },
+        scales: {
+          x: { ticks: { font: { size: 9 }, maxRotation: 25, minRotation: 0 }, grid: { display: false } },
+          y: { beginAtZero: true, position: 'left', ticks: { precision: 0, font: { size: 9.5 } }, title: { display: true, text: 'Jumlah Tugas', font: { size: 9 } } },
+          y1: { beginAtZero: true, max: 100, position: 'right', grid: { drawOnChartArea: false }, ticks: { font: { size: 9.5 } }, title: { display: true, text: 'Skor (%)', font: { size: 9 } } }
+        }
+      }
+    });
   }
 
   const discBody = document.getElementById('discipline-tbody');
   if (discBody) {
-    const byName = {};
-    rows.forEach(r => {
-      const role = r.inspector_role || '';
-      if (!['petugas', 'teknisi'].includes(role)) return;
-      const name = String(r.inspector_name || '').trim() || (role === 'teknisi' ? 'Teknisi' : 'Petugas');
-      if (!byName[name]) byName[name] = { role, total: 0, selesai: 0, berjalan: 0, scores: [] };
-      const b = byName[name];
-      b.total++;
-      if (isRepairRecord(r)) {
-        if (getRepairTaskStatus(r) === 'selesai') b.selesai++;
-        else b.berjalan++;
-      } else {
-        if (isInspectionOfficiallyApproved(r)) b.selesai++;
-        else b.berjalan++;
-      }
-      if (typeof r.readiness_score === 'number') b.scores.push(r.readiness_score);
-    });
-    const arr = Object.values(byName).sort((a, b) => b.total - a.total).slice(0, 15);
-    discBody.innerHTML = arr.map(b => {
+    discBody.innerHTML = perfArr.map(b => {
       const avg = avgNumeric(b.scores);
       const roleChip = b.role === 'teknisi'
         ? '<span class="px-1.5 py-0.5 rounded-full bg-purple-50 text-purple-700 text-[9.5px] font-extrabold">Teknisi</span>'
@@ -4396,102 +4884,146 @@ function renderAnalyticsMasterTables(rows) {
         <td class="py-1.5 text-center font-extrabold text-amber-600">${b.berjalan}</td>
         <td class="py-1.5 text-right font-extrabold text-indigo-600">${avg === null ? '–' : Math.round(avg) + '%'}</td>
       </tr>`;
-    }).join('') || '<tr><td colspan="6" class="py-2 text-center text-[10.5px] text-slate-400">Belum ada aktivitas petugas kebersihan/teknisi pada filter ini.</td></tr>';
+    }).join('') || '<tr><td colspan="6" class="py-3 text-center text-[10.5px] text-slate-400">Belum ada aktivitas petugas kebersihan/teknisi pada filter ini.</td></tr>';
   }
 }
 
+// 4. TABEL RESPON PETUGAS TERHADAP PERMINTAAN PERAWAT
 function renderNurseResponseTable(rows) {
   const body = document.getElementById('nurse-response-tbody');
   if (!body) return;
-  const reqs = rows.filter(r => isNurseRequestRecord(r)).sort((a, b) => new Date(a.created_at) - new Date(b.created_at));
-  const rowsPool = rows;
-  const rowsHtml = reqs.slice(0, 40).map(req => {
+  const reqs = rows
+    .filter(r => isNurseRequestRecord(r) && !isDapurInfoRecord(r))
+    .sort((a, b) => new Date(b.created_at) - new Date(a.created_at));
+  const rowsPool = inspectionsData && inspectionsData.length ? inspectionsData : rows;
+
+  const mapped = reqs.map(req => {
     const type = getNurseRequestTypeFromString((req.notes || '') + ' ' + (req.shift || ''));
-    const sameAfter = rowsPool.filter(r => r.id !== req.id && String(r.unit_id || '') === String(req.unit_id) && new Date(r.created_at) >= new Date(req.created_at));
-    let responder = '—', kind = '-', status = 'Menunggu Respons', minutes = null;
-    if (type.key === 'teknisi') {
-      kind = 'Teknisi';
+    const isTech = type.key === 'teknisi';
+    const sameAfter = rowsPool
+      .filter(r => r.id !== req.id && String(r.unit_id || '') === String(req.unit_id) && new Date(r.created_at) >= new Date(req.created_at))
+      .sort((a, b) => new Date(a.created_at) - new Date(b.created_at));
+
+    let responder = 'Belum ditanggapi', status = 'Menunggu Respon', minutes = null;
+    if (isTech) {
       const resp = sameAfter.find(r => isRepairRecord(r));
       if (resp) {
-        responder = resp.inspector_name || 'Tim Teknisi';
+        const meta = parseNotesMetadata(resp.notes);
+        responder = (meta.executor && meta.executor !== '__same__') ? meta.executor : (resp.inspector_name || 'Tim Teknisi');
         minutes = Math.max(1, Math.round((new Date(resp.created_at) - new Date(req.created_at)) / 60000));
         const st = getRepairTaskStatus(resp);
-        status = st === 'selesai' ? 'Selesai Diperbaiki' : st === 'proses' ? 'Dikerjakan Teknisi' : 'Ditanggapi, menunggu selesai';
+        status = st === 'selesai' ? 'Selesai Diperbaiki' : st === 'proses' ? 'Dikerjakan Teknisi' : 'Ditanggapi Teknisi';
       }
     } else {
-      kind = 'Kebersihan';
       const resp = sameAfter.find(r => !isRepairRecord(r) && !isNurseRequestRecord(r) && !isDapurInfoRecord(r) && !isDapurMealRecord(r));
       if (resp) {
-        responder = resp.inspector_name || 'Petugas Kebersihan';
+        const meta = parseNotesMetadata(resp.notes);
+        responder = (meta.executor && meta.executor !== '__same__') ? meta.executor : (resp.inspector_name || 'Petugas Kebersihan');
         minutes = Math.max(1, Math.round((new Date(resp.created_at) - new Date(req.created_at)) / 60000));
-        status = isInspectionOfficiallyApproved(resp) ? 'Selesai Dibersihkan' : 'Ditanggapi, menunggu approve';
+        status = isInspectionOfficiallyApproved(resp) ? 'Selesai & Approved' : 'Ditanggapi Kebersihan';
       }
     }
+    return { req, type, isTech, responder, minutes, status };
+  }).filter(item => {
+    if (analyticsNurseRespFilter === 'kebersihan') return !item.isTech;
+    if (analyticsNurseRespFilter === 'teknisi') return item.isTech;
+    return true;
+  });
+
+  const rowsHtml = mapped.slice(0, 50).map(({ req, type, isTech, responder, minutes, status }) => {
     const statusCls = status.startsWith('Selesai') ? 'text-emerald-600' : (status.startsWith('Dikerjakan') || status.startsWith('Ditanggapi')) ? 'text-amber-600' : 'text-rose-500';
+    const targetBadge = isTech
+      ? '<span class="ml-1 px-1.5 py-0.5 rounded-full bg-purple-50 text-purple-700 text-[9px] font-extrabold">Teknisi</span>'
+      : '<span class="ml-1 px-1.5 py-0.5 rounded-full bg-teal-50 text-teal-700 text-[9px] font-extrabold">Kebersihan</span>';
+    const durText = minutes === null ? '–' : (minutes >= 60 ? `${Math.floor(minutes / 60)}j ${minutes % 60}m` : `${minutes} mnt`);
     return `<tr class="border-t border-slate-100">
       <td class="py-1.5 text-slate-600 whitespace-nowrap">${formatPreviewDate(req.created_at)}</td>
       <td class="py-1.5 font-bold text-slate-800">${escapeHtml(req.unit_name || '-')}</td>
-      <td class="py-1.5"><span class="px-1.5 py-0.5 rounded-full text-[9.5px] font-extrabold ${type.badgeClass || 'bg-slate-100 text-slate-600'}">${type.label}</span></td>
+      <td class="py-1.5"><span class="px-1.5 py-0.5 rounded-full text-[9.5px] font-extrabold ${type.badgeClass || 'bg-slate-100 text-slate-600'}">${type.label}</span>${targetBadge}</td>
       <td class="py-1.5 text-slate-700">${escapeHtml(req.inspector_name || '-')}</td>
-      <td class="py-1.5 text-slate-700">${escapeHtml(responder)}</td>
-      <td class="py-1.5 text-center font-bold text-slate-700">${minutes === null ? '–' : minutes + ' mnt'}</td>
+      <td class="py-1.5 font-semibold text-slate-800">${escapeHtml(responder)}</td>
+      <td class="py-1.5 text-center font-bold text-slate-700">${durText}</td>
       <td class="py-1.5 text-right font-extrabold ${statusCls}">${status}</td>
     </tr>`;
   });
-  body.innerHTML = rowsHtml.join('') || '<tr><td colspan="7" class="py-2.5 text-center text-[10.5px] text-slate-400">Belum ada permintaan perawat pada filter ini.</td></tr>';
+  body.innerHTML = rowsHtml.join('') || '<tr><td colspan="7" class="py-3 text-center text-[10.5px] text-slate-400">Belum ada permintaan perawat pada filter ini.</td></tr>';
 }
 
+// 5. TABEL KEPATUHAN PENGISIAN FORM CHECKLIST (KEBERSIHAN & TEKNISI)
 function renderComplianceTable(rows) {
   const body = document.getElementById('checklist-compliance-tbody');
   if (!body) return;
   const byName = {};
   rows.forEach(r => {
-    const role = r.inspector_role || '';
+    const role = (r.inspector_role || '').toLowerCase();
     if (!['petugas', 'teknisi'].includes(role)) return;
+    if (analyticsComplianceRoleFilter !== 'all' && role !== analyticsComplianceRoleFilter) return;
     const name = String(r.inspector_name || 'Petugas').trim() || 'Petugas';
-    if (!byName[name]) byName[name] = { name, role, total: 0, scores: [], complete: 0 };
-    const b = byName[name];
+    const key = `${role}::${name}`;
+    if (!byName[key]) byName[key] = { name, role, total: 0, scores: [], complete: 0, withPhoto: 0 };
+    const b = byName[key];
     b.total++;
     if (typeof r.readiness_score === 'number') b.scores.push(r.readiness_score);
     const data = Array.isArray(r.checklist_data) ? r.checklist_data : [];
     if (data.length > 0 && data.every(c => c.checked)) b.complete++;
+    if (r.photo_room_url || r.photo_toilet_url) b.withPhoto++;
   });
   const arr = Object.values(byName).sort((a, b) => b.total - a.total);
   body.innerHTML = arr.map(b => {
     const avg = avgNumeric(b.scores);
-    const pct = b.total ? Math.round(b.complete / b.total * 100) : 0;
+    const pct = b.total ? Math.round((b.complete / b.total) * 100) : 0;
     return `<tr class="border-t border-slate-100">
       <td class="py-1.5 font-bold text-slate-800">${escapeHtml(b.name)}</td>
       <td class="py-1.5"><span class="px-1.5 py-0.5 rounded-full text-[9.5px] font-extrabold ${b.role === 'teknisi' ? 'bg-purple-50 text-purple-700' : 'bg-teal-50 text-teal-700'}">${b.role === 'teknisi' ? 'Teknisi' : 'Kebersihan'}</span></td>
       <td class="py-1.5 text-center font-extrabold text-slate-700">${b.total}</td>
-      <td class="py-1.5 text-center font-extrabold text-indigo-600">${avg === null ? '–' : Math.round(avg) + '%'}</td>
       <td class="py-1.5 text-center font-extrabold text-slate-700">${b.complete}/${b.total}</td>
+      <td class="py-1.5 text-center font-bold text-sky-700">${b.withPhoto}/${b.total}</td>
+      <td class="py-1.5 text-center font-extrabold text-indigo-600">${avg === null ? '–' : Math.round(avg) + '%'}</td>
       <td class="py-1.5 text-right"><span class="px-2 py-0.5 rounded-full text-[10px] font-extrabold ${pct >= 85 ? 'bg-emerald-50 text-emerald-700' : pct >= 60 ? 'bg-amber-50 text-amber-700' : 'bg-rose-50 text-rose-600'}">${pct}%</span></td>
     </tr>`;
-  }).join('') || '<tr><td colspan="6" class="py-2.5 text-center text-[10.5px] text-slate-400">Belum ada checklist petugas/teknisi.</td></tr>';
+  }).join('') || '<tr><td colspan="7" class="py-3 text-center text-[10.5px] text-slate-400">Belum ada data form checklist petugas/teknisi pada filter ini.</td></tr>';
 }
 
+// 6. TABEL LAPORAN KERUSAKAN
 function renderRepairTable(rows) {
   const body = document.getElementById('repair-report-tbody');
+  const sumLine = document.getElementById('repair-table-summary-line');
   if (!body) return;
-  const repairRows = rows.filter(r => isRepairRecord(r)).slice(0, 40);
-  body.innerHTML = repairRows.map(r => {
+  const allRepairs = rows.filter(r => isRepairRecord(r));
+  const cntWait = allRepairs.filter(r => getRepairTaskStatus(r) === 'menunggu').length;
+  const cntProc = allRepairs.filter(r => getRepairTaskStatus(r) === 'proses').length;
+  const cntDone = allRepairs.filter(r => getRepairTaskStatus(r) === 'selesai').length;
+
+  if (sumLine) {
+    sumLine.innerHTML = `Total: <strong>${allRepairs.length}</strong> Tiket • <span class="text-rose-600 font-extrabold">Menunggu: ${cntWait}</span> • <span class="text-amber-600 font-extrabold">Dikerjakan: ${cntProc}</span> • <span class="text-emerald-600 font-extrabold">Selesai: ${cntDone}</span>`;
+  }
+
+  const filteredRepairs = allRepairs.filter(r => {
+    if (analyticsRepairStatusFilter === 'all') return true;
+    return getRepairTaskStatus(r) === analyticsRepairStatusFilter;
+  }).slice(0, 50);
+
+  body.innerHTML = filteredRepairs.map(r => {
     const meta = parseNotesMetadata(r.notes);
     const cat = (meta.feedbackStatus || 'Teknis').replace(/\[.*?\]/g, '').trim();
     const detail = (meta.feedbackDetail || meta.cleanNotes || '').replace(/\[.*?\]/g, '').split('\n')[0].trim();
     const st = getRepairTaskStatus(r);
     const stLabel = st === 'selesai' ? 'Selesai' : st === 'proses' ? 'Dikerjakan' : 'Menunggu';
-    const stCls = st === 'selesai' ? 'text-emerald-600' : st === 'proses' ? 'text-amber-600' : 'text-rose-500';
+    const stCls = st === 'selesai' ? 'bg-emerald-50 text-emerald-700' : st === 'proses' ? 'bg-amber-50 text-amber-700' : 'bg-rose-50 text-rose-600';
     const pic = (meta.executor && meta.executor !== '__same__') ? meta.executor : 'Tim Teknisi';
+    const photoLink = (r.photo_room_url || r.photo_toilet_url)
+      ? `<button type="button" onclick="zoomPhoto('${escapeHtml(r.photo_toilet_url || r.photo_room_url)}')" class="px-2 py-0.5 rounded-lg bg-slate-100 hover:bg-slate-200 text-[9.5px] font-extrabold text-slate-700">Lihat</button>`
+      : '<span class="text-slate-300">–</span>';
     return `<tr class="border-t border-slate-100">
       <td class="py-1.5 text-slate-600 whitespace-nowrap">${formatPreviewDate(r.created_at)}</td>
       <td class="py-1.5 font-bold text-slate-800">${escapeHtml(r.unit_name || '-')}</td>
-      <td class="py-1.5 text-slate-700"><span class="font-extrabold">${escapeHtml(cat)}</span>${detail ? `<div class="text-[10px] text-slate-500">${escapeHtml(detail.slice(0, 70))}</div>` : ''}</td>
+      <td class="py-1.5 text-slate-700"><span class="font-extrabold">${escapeHtml(cat)}</span>${detail ? `<div class="text-[10px] text-slate-500">${escapeHtml(detail.slice(0, 80))}</div>` : ''}</td>
       <td class="py-1.5 text-slate-700">${escapeHtml(r.inspector_name || '-')}</td>
-      <td class="py-1.5 text-slate-700">${escapeHtml(pic)}</td>
-      <td class="py-1.5 text-right font-extrabold ${stCls}">${stLabel}</td>
+      <td class="py-1.5 text-slate-700 font-semibold">${escapeHtml(pic)}</td>
+      <td class="py-1.5 text-center">${photoLink}</td>
+      <td class="py-1.5 text-right"><span class="px-2 py-0.5 rounded-full text-[9.5px] font-extrabold ${stCls}">${stLabel}</span></td>
     </tr>`;
-  }).join('') || '<tr><td colspan="6" class="py-2.5 text-center text-[10.5px] text-slate-400">Belum ada laporan kerusakan.</td></tr>';
+  }).join('') || '<tr><td colspan="7" class="py-3 text-center text-[10.5px] text-slate-400">Belum ada laporan kerusakan pada filter ini.</td></tr>';
 }
 
 function renderAnalytics() {
@@ -4509,6 +5041,7 @@ function renderAnalytics() {
   if (occEl) occEl.textContent = pool.length ? `${Math.round((terisi / pool.length) * 100)}%` : '0%';
 
   renderTrafficChart();
+  renderRoomUsageTrendChart(rows);
   renderAnalyticsMasterTables(rows);
   renderNurseResponseTable(rows);
   renderComplianceTable(rows);
@@ -4518,11 +5051,11 @@ function renderAnalytics() {
   if (histEl) {
     histEl.innerHTML = rows.slice(0, 25).map(r => `
       <div class="glass-card rounded-2xl p-3 border border-slate-200 flex items-center justify-between gap-2">
-        <div>
-          <p class="text-xs font-extrabold text-slate-900">${escapeHtml(r.unit_name)}</p>
-          <p class="text-[10.5px] text-slate-500">${escapeHtml(r.shift)} • ${escapeHtml(r.inspector_name)}</p>
+        <div class="min-w-0">
+          <p class="text-xs font-extrabold text-slate-900 truncate">${escapeHtml(r.unit_name)}</p>
+          <p class="text-[10.5px] text-slate-500 truncate">${escapeHtml(r.shift)} • ${escapeHtml(r.inspector_name)}</p>
         </div>
-        <button type="button" onclick="shareHistoryWaById('${escapeHtml(r.id)}')" class="px-2.5 py-1.5 bg-teal-600 text-white rounded-xl text-[10px] font-extrabold">WA</button>
+        <button type="button" onclick="shareHistoryWaById('${escapeHtml(r.id)}')" class="shrink-0 px-2.5 py-1.5 bg-teal-600 text-white rounded-xl text-[10px] font-extrabold">WA</button>
       </div>
     `).join('');
   }

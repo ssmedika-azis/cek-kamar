@@ -164,15 +164,39 @@
 
     /* ===== Caption status pada tombol aksi kamar (dasbor) ===== */
     .dash-action-caption { display: flex; align-items: center; gap: 0.35rem; font-size: 9.5px; font-weight: 800; padding: 0 0.1rem; }
-    #tab-master, #tab-master .glass-card, #tab-master .space-y-2\.5 { min-width: 0; max-width: 100%; }
-    #master-item-list, #master-unit-list, #master-user-list, #master-shift-list, #master-tech-item-list, #master-damage-cat-list, #master-fix-cat-list { max-width: 100%; }
-    .master-list-row { display: block; padding: 0.6rem 0.75rem; border-radius: 0.9rem; background: #f8fafc; border: 1px solid #eef2f7; max-width: 100%; overflow: hidden; }
-    .master-list-row > div:first-child, .master-list-row > span:first-child { display: block; min-width: 0; max-width: 100%; }
-    .master-list-row > div:last-child, .master-list-row > button { display: flex; justify-content: flex-end; align-items: center; flex-wrap: wrap; gap: 0.4rem; margin-top: 0.4rem; min-width: 0; max-width: 100%; }
-    .master-list-row p { min-width: 0; overflow-wrap: anywhere; word-break: break-word; }
-    .master-list-row .master-list-chip { display: inline-flex; align-items: center; margin-top: 0.3rem; max-width: 100%; white-space: normal; text-align: left; }
+    #tab-master, #tab-master * { box-sizing: border-box; }
+    #tab-master, #tab-master > div, #tab-master .glass-card, #tab-master form, #tab-master .grid, #tab-master .space-y-2\.5, #tab-master .space-y-3 {
+      width: 100%; min-width: 0; max-width: 100%; overflow-x: hidden;
+    }
+    #tab-master select, #tab-master input[type="text"], #tab-master input[type="password"] {
+      width: 100%; min-width: 0; max-width: 100%; text-overflow: ellipsis;
+    }
+    #master-item-list, #master-unit-list, #master-user-list, #master-shift-list, #master-tech-item-list, #master-damage-cat-list, #master-fix-cat-list {
+      width: 100%; max-width: 100%; min-width: 0; overflow-x: hidden;
+    }
+    .master-list-row {
+      display: flex; flex-direction: column; gap: 0.4rem;
+      width: 100%; min-width: 0; max-width: 100%; overflow: hidden;
+      padding: 0.65rem 0.75rem; border-radius: 0.9rem;
+      background: #f8fafc; border: 1px solid #e2e8f0;
+    }
+    .master-list-row > div:first-child, .master-list-row > span:first-child {
+      display: block; width: 100%; min-width: 0; max-width: 100%;
+      overflow-wrap: anywhere; word-break: break-word;
+    }
+    .master-list-row > div:last-child, .master-list-row > button {
+      display: flex; justify-content: flex-end; align-items: center;
+      flex-wrap: wrap; gap: 0.4rem; width: 100%; min-width: 0; max-width: 100%;
+    }
+    .master-list-row p, .master-list-row span { min-width: 0; overflow-wrap: anywhere; word-break: break-word; }
+    .master-list-row .master-list-chip {
+      display: inline-flex; align-items: center; margin-top: 0.25rem;
+      max-width: 100%; white-space: normal; text-align: left; line-height: 1.3;
+    }
     .master-list-chip { display: inline-flex; align-items: center; font-size: 9px; font-weight: 800; padding: 2px 8px; border-radius: 9999px; }
-    #form-add-item input, #form-add-item select, #form-add-tech-item input, #form-add-shift input, #form-add-unit input, #form-add-user input, #form-add-user select, #form-add-damage-cat input, #form-add-fix-cat input { max-width: 100%; }
+    #form-add-item input, #form-add-item select, #form-add-tech-item input, #form-add-shift input, #form-add-unit input, #form-add-user input, #form-add-user select, #form-add-damage-cat input, #form-add-fix-cat input {
+      width: 100%; max-width: 100%; min-width: 0;
+    }
     .filter-chip-row { display: flex; flex-wrap: wrap; gap: 0.35rem; }
 
     @keyframes badgePulse {
@@ -701,15 +725,15 @@
         <div id="security-room-grid" class="grid grid-cols-1 sm:grid-cols-2 gap-2.5"></div>
       </section>
 
-      <!-- 6. TAB ANALITIK & REKAP LAPORAN -->
+      <!-- 6. TAB ANALITIK & REKAP LAPORAN MANAJEMEN (LENGKAP 6 KOMPONEN) -->
       <section id="tab-analytics" class="page-section hidden space-y-4">
         <div class="glass-card rounded-3xl p-4 sm:p-5 shadow-sm space-y-3">
-          <div class="flex items-center justify-between">
+          <div class="flex items-center justify-between gap-2">
             <div>
-              <span class="text-[10px] font-extrabold uppercase tracking-wider text-teal-600">Monitoring &amp; Laporan</span>
+              <span class="text-[10px] font-extrabold uppercase tracking-wider text-teal-600">Executive Dashboard &amp; Laporan</span>
               <h2 class="text-base font-extrabold text-slate-900">Analitik &amp; Rekap Kesiapan Kamar</h2>
             </div>
-            <span id="export-filter-count" class="text-[10px] font-extrabold px-2.5 py-1 rounded-full bg-teal-100 text-teal-800">0 Data</span>
+            <span id="export-filter-count" class="shrink-0 text-[10px] font-extrabold px-2.5 py-1 rounded-full bg-teal-100 text-teal-800">0 Data</span>
           </div>
 
           <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
@@ -737,7 +761,7 @@
 
           <div class="flex flex-wrap items-center gap-3 pt-1 text-[11px]">
             <label class="flex items-center gap-1.5 font-semibold text-slate-700 cursor-pointer"><input type="checkbox" id="exp-opt-room-usage" checked class="accent-teal-600" /> Pemakaian Kamar</label>
-            <label class="flex items-center gap-1.5 font-semibold text-slate-700 cursor-pointer"><input type="checkbox" id="exp-opt-discipline" checked class="accent-teal-600" /> Kedisiplinan</label>
+            <label class="flex items-center gap-1.5 font-semibold text-slate-700 cursor-pointer"><input type="checkbox" id="exp-opt-discipline" checked class="accent-teal-600" /> Kinerja Petugas</label>
             <label class="flex items-center gap-1.5 font-semibold text-slate-700 cursor-pointer"><input type="checkbox" id="exp-opt-recap-table" checked class="accent-teal-600" /> Tabel Rekap</label>
             <label class="flex items-center gap-1.5 font-semibold text-slate-700 cursor-pointer"><input type="checkbox" id="export-pdf-include-photos" class="accent-teal-600" /> Foto PDF</label>
           </div>
@@ -752,18 +776,18 @@
           </div>
         </div>
 
-        <!-- DIAGRAM PEMAKAIAN KAMAR & KPI -->
+        <!-- RINGKASAN KPI & KOMPOSISI STATUS KAMAR -->
         <div class="glass-card rounded-3xl p-4 shadow-sm grid grid-cols-1 sm:grid-cols-2 gap-4 items-center">
           <div class="space-y-1.5">
             <div>
-              <h3 class="text-xs font-extrabold text-slate-900 uppercase">Diagram Pemakaian Kamar</h3>
-              <p class="text-[10px] text-slate-500 font-semibold">Perbandingan kamar terisi, kosong, dan maintenance</p>
+              <h3 class="text-xs font-extrabold text-slate-900 uppercase">Komposisi Status Kamar Saat Ini</h3>
+              <p class="text-[10px] text-slate-500 font-semibold">Proporsi kamar terpakai/siap, kosong, dan maintenance</p>
             </div>
             <div class="h-44 relative"><canvas id="chart-status"></canvas></div>
           </div>
           <div class="grid grid-cols-2 gap-2 text-xs">
             <div class="p-2.5 rounded-2xl bg-slate-50 border border-slate-100">
-              <span class="text-[10px] text-slate-400 font-bold block">Total Laporan (Filter)</span>
+              <span class="text-[10px] text-slate-400 font-bold block">Total Aktivitas (Filter)</span>
               <strong id="analytic-total" class="text-slate-900">0 Laporan</strong>
             </div>
             <div class="p-2.5 rounded-2xl bg-emerald-50/70 border border-emerald-100">
@@ -771,7 +795,7 @@
               <strong id="analytic-pure-score" class="text-emerald-700">0%</strong>
             </div>
             <div class="p-2.5 rounded-2xl bg-amber-50/70 border border-amber-100">
-              <span class="text-[10px] text-amber-700 font-bold block">Kamar Terisi</span>
+              <span class="text-[10px] text-amber-700 font-bold block">Okupansi Kamar</span>
               <strong id="analytic-occupancy" class="text-amber-700">0%</strong>
             </div>
             <div class="p-2.5 rounded-2xl bg-indigo-50/70 border border-indigo-100">
@@ -781,42 +805,52 @@
           </div>
         </div>
 
-        <!-- TABEL REKAP PEMAKAIAN KAMAR -->
-        <div class="glass-card rounded-3xl p-4 shadow-sm space-y-2.5">
-          <div class="flex items-center justify-between">
-            <h3 class="text-xs font-extrabold text-slate-900 uppercase">Rekap Kamar Dipakai &amp; Kosong</h3>
-            <span class="text-[10px] font-bold text-slate-500">Total: <strong id="rekap-total-unit-badge">0</strong> Kamar</span>
+        <!-- 1. GRAFIK TREN PENGGUNAAN KAMAR -->
+        <div class="glass-card rounded-3xl p-4 shadow-sm space-y-3 border border-teal-200/80">
+          <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+            <div class="flex items-start gap-2">
+              <div class="w-8 h-8 rounded-xl bg-teal-50 text-teal-600 flex items-center justify-center shrink-0 mt-0.5"><i data-lucide="trending-up" class="w-4 h-4"></i></div>
+              <div>
+                <h3 class="text-xs font-extrabold text-slate-900 uppercase">1. Tren Penggunaan Kamar</h3>
+                <p class="text-[10px] text-slate-500 font-semibold">Pergerakan permintaan kamar disiapkan, kamar siap pakai, dan pasien pulang.</p>
+              </div>
+            </div>
+            <div class="flex gap-1 bg-slate-100 p-1 rounded-xl self-start sm:self-auto">
+              <button type="button" id="trend-grp-auto" onclick="setTrendChartGrouping('auto')" class="subtab-btn subtab-btn-active !py-1 !px-2">Otomatis</button>
+              <button type="button" id="trend-grp-daily" onclick="setTrendChartGrouping('daily')" class="subtab-btn !py-1 !px-2">Harian</button>
+              <button type="button" id="trend-grp-monthly" onclick="setTrendChartGrouping('monthly')" class="subtab-btn !py-1 !px-2">Bulanan</button>
+            </div>
           </div>
-          <div class="overflow-x-auto">
-            <table class="w-full text-[11px]">
-              <thead>
-                <tr class="text-left text-slate-400 border-b border-slate-200">
-                  <th class="py-1.5">Kamar / Unit</th>
-                  <th class="py-1.5 text-center">Dipakai</th>
-                  <th class="py-1.5 text-center">Kosong</th>
-                  <th class="py-1.5 text-right">Aktivitas</th>
-                </tr>
-              </thead>
-              <tbody id="room-usage-period-tbody"></tbody>
-            </table>
-          </div>
+          <div class="h-52 relative"><canvas id="chart-room-trend"></canvas></div>
+          <div id="room-trend-summary-pills" class="grid grid-cols-3 gap-2 text-center text-[10.5px]"></div>
         </div>
 
-        <!-- TABEL KINERJA PETUGAS KEBERSIHAN & TEKNISI -->
-        <div class="glass-card rounded-3xl p-4 shadow-sm space-y-2.5">
-          <div>
-            <h3 class="text-xs font-extrabold text-slate-900 uppercase">Kinerja Petugas Kebersihan &amp; Teknisi</h3>
-            <p class="text-[10px] text-slate-500 font-semibold">Hanya menampilkan petugas kebersihan dan teknisi sesuai filter aktif.</p>
+        <!-- 2. GRAFIK KINERJA PETUGAS (KEBERSIHAN & TEKNISI) -->
+        <div class="glass-card rounded-3xl p-4 shadow-sm space-y-3 border border-indigo-200/80">
+          <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+            <div class="flex items-start gap-2">
+              <div class="w-8 h-8 rounded-xl bg-indigo-50 text-indigo-600 flex items-center justify-center shrink-0 mt-0.5"><i data-lucide="bar-chart-2" class="w-4 h-4"></i></div>
+              <div>
+                <h3 class="text-xs font-extrabold text-slate-900 uppercase">2. Grafik Kinerja Petugas (Kebersihan &amp; Teknisi)</h3>
+                <p class="text-[10px] text-slate-500 font-semibold">Perbandingan jumlah tugas selesai, berjalan/revisi, dan rata-rata skor.</p>
+              </div>
+            </div>
+            <div class="flex gap-1 bg-slate-100 p-1 rounded-xl self-start sm:self-auto">
+              <button type="button" id="perf-role-all" onclick="setPerfChartRoleFilter('all')" class="subtab-btn subtab-btn-active !py-1 !px-2">Semua</button>
+              <button type="button" id="perf-role-petugas" onclick="setPerfChartRoleFilter('petugas')" class="subtab-btn !py-1 !px-2">Kebersihan</button>
+              <button type="button" id="perf-role-teknisi" onclick="setPerfChartRoleFilter('teknisi')" class="subtab-btn !py-1 !px-2">Teknisi</button>
+            </div>
           </div>
-          <div class="overflow-x-auto">
+          <div class="h-56 relative"><canvas id="chart-staff-performance"></canvas></div>
+          <div class="overflow-x-auto pt-1">
             <table class="w-full text-[11px] min-w-[520px]">
               <thead>
                 <tr class="text-left text-slate-400 border-b border-slate-200">
-                  <th class="py-1.5">Nama</th>
+                  <th class="py-1.5">Nama Petugas</th>
                   <th class="py-1.5">Peran</th>
-                  <th class="py-1.5 text-center">Tugas</th>
+                  <th class="py-1.5 text-center">Total Tugas</th>
                   <th class="py-1.5 text-center">Selesai</th>
-                  <th class="py-1.5 text-center">Berjalan/ Ulang</th>
+                  <th class="py-1.5 text-center">Berjalan / Ulang</th>
                   <th class="py-1.5 text-right">Rata Skor</th>
                 </tr>
               </thead>
@@ -825,25 +859,64 @@
           </div>
         </div>
 
-        <!-- TABEL RESPON PETUGAS TERHADAP PERMINTAAN PERAWAT -->
+        <!-- 3. TABEL INFORMASI KAMAR TERPAKAI DAN KOSONG -->
         <div class="glass-card rounded-3xl p-4 shadow-sm space-y-2.5">
-          <div class="flex items-center gap-2">
-            <i data-lucide="message-square-reply" class="w-4 h-4 text-sky-600"></i>
-            <div>
-              <h3 class="text-xs font-extrabold text-slate-900 uppercase">Respon Petugas atas Permintaan Perawat</h3>
-              <p class="text-[10px] text-slate-500 font-semibold">Menampilkan tanggapan petugas kebersihan dan teknisi beserta lama respons.</p>
+          <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+            <div class="flex items-start gap-2">
+              <div class="w-8 h-8 rounded-xl bg-emerald-50 text-emerald-600 flex items-center justify-center shrink-0"><i data-lucide="bed-double" class="w-4 h-4"></i></div>
+              <div>
+                <h3 class="text-xs font-extrabold text-slate-900 uppercase">3. Tabel Informasi Kamar Terpakai &amp; Kosong</h3>
+                <p id="room-usage-summary-line" class="text-[10px] font-bold text-slate-500">Total: <strong id="rekap-total-unit-badge">0</strong> Kamar</p>
+              </div>
+            </div>
+            <div class="flex flex-wrap gap-1 bg-slate-100 p-1 rounded-xl self-start sm:self-auto">
+              <button type="button" id="usage-flt-all" onclick="setUsageTableFilter('all')" class="subtab-btn subtab-btn-active !py-1 !px-2">Semua</button>
+              <button type="button" id="usage-flt-terpakai" onclick="setUsageTableFilter('terpakai')" class="subtab-btn !py-1 !px-2">Terpakai</button>
+              <button type="button" id="usage-flt-kosong" onclick="setUsageTableFilter('kosong')" class="subtab-btn !py-1 !px-2">Kosong</button>
+              <button type="button" id="usage-flt-proses" onclick="setUsageTableFilter('proses')" class="subtab-btn !py-1 !px-2">Proses/Maint</button>
             </div>
           </div>
           <div class="overflow-x-auto">
-            <table class="w-full text-[11px] min-w-[560px]">
+            <table class="w-full text-[11px] min-w-[520px]">
+              <thead>
+                <tr class="text-left text-slate-400 border-b border-slate-200">
+                  <th class="py-1.5">Kamar / Unit</th>
+                  <th class="py-1.5 text-center">Status Kamar</th>
+                  <th class="py-1.5">Keterangan Terakhir</th>
+                  <th class="py-1.5 text-right">Aktivitas</th>
+                </tr>
+              </thead>
+              <tbody id="room-usage-period-tbody"></tbody>
+            </table>
+          </div>
+        </div>
+
+        <!-- 4. TABEL RESPON PETUGAS TERHADAP PERMINTAAN PERAWAT -->
+        <div class="glass-card rounded-3xl p-4 shadow-sm space-y-2.5">
+          <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+            <div class="flex items-start gap-2">
+              <div class="w-8 h-8 rounded-xl bg-sky-50 text-sky-600 flex items-center justify-center shrink-0"><i data-lucide="message-square-reply" class="w-4 h-4"></i></div>
+              <div>
+                <h3 class="text-xs font-extrabold text-slate-900 uppercase">4. Tabel Respon Petugas atas Permintaan Perawat</h3>
+                <p class="text-[10px] text-slate-500 font-semibold">Tanggapan Kebersihan &amp; Teknisi terhadap panggilan perawat beserta waktu respon.</p>
+              </div>
+            </div>
+            <div class="flex gap-1 bg-slate-100 p-1 rounded-xl self-start sm:self-auto">
+              <button type="button" id="resp-flt-all" onclick="setNurseRespFilter('all')" class="subtab-btn subtab-btn-active !py-1 !px-2">Semua</button>
+              <button type="button" id="resp-flt-kebersihan" onclick="setNurseRespFilter('kebersihan')" class="subtab-btn !py-1 !px-2">Kebersihan</button>
+              <button type="button" id="resp-flt-teknisi" onclick="setNurseRespFilter('teknisi')" class="subtab-btn !py-1 !px-2">Teknisi</button>
+            </div>
+          </div>
+          <div class="overflow-x-auto">
+            <table class="w-full text-[11px] min-w-[600px]">
               <thead>
                 <tr class="text-left text-slate-400 border-b border-slate-200">
                   <th class="py-1.5">Waktu Permintaan</th>
-                  <th class="py-1.5">Unit</th>
-                  <th class="py-1.5">Jenis Permintaan</th>
-                  <th class="py-1.5">Pengaju</th>
+                  <th class="py-1.5">Kamar</th>
+                  <th class="py-1.5">Permintaan &amp; Tujuan</th>
+                  <th class="py-1.5">Perawat Pengaju</th>
                   <th class="py-1.5">Ditanggapi Oleh</th>
-                  <th class="py-1.5 text-center">Lama Respons</th>
+                  <th class="py-1.5 text-center">Lama Respon</th>
                   <th class="py-1.5 text-right">Status</th>
                 </tr>
               </thead>
@@ -852,24 +925,32 @@
           </div>
         </div>
 
-        <!-- TABEL KEPATUHAN CHECKLIST -->
+        <!-- 5. TABEL KEPATUHAN PENGISIAN FORM CHECKLIST -->
         <div class="glass-card rounded-3xl p-4 shadow-sm space-y-2.5">
-          <div class="flex items-center gap-2">
-            <i data-lucide="clipboard-check" class="w-4 h-4 text-teal-600"></i>
-            <div>
-              <h3 class="text-xs font-extrabold text-slate-900 uppercase">Kepatuhan Pengisian Checklist Petugas</h3>
-              <p class="text-[10px] text-slate-500 font-semibold">Petugas kebersihan dan teknisi: kelengkapan ceklis dan rata-rata skor.</p>
+          <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+            <div class="flex items-start gap-2">
+              <div class="w-8 h-8 rounded-xl bg-teal-50 text-teal-600 flex items-center justify-center shrink-0"><i data-lucide="clipboard-check" class="w-4 h-4"></i></div>
+              <div>
+                <h3 class="text-xs font-extrabold text-slate-900 uppercase">5. Tabel Kepatuhan Pengisian Form Checklist</h3>
+                <p class="text-[10px] text-slate-500 font-semibold">Kelengkapan centang form, lampiran foto bukti, dan skor petugas kebersihan &amp; teknisi.</p>
+              </div>
+            </div>
+            <div class="flex gap-1 bg-slate-100 p-1 rounded-xl self-start sm:self-auto">
+              <button type="button" id="comp-flt-all" onclick="setComplianceRoleFilter('all')" class="subtab-btn subtab-btn-active !py-1 !px-2">Semua</button>
+              <button type="button" id="comp-flt-petugas" onclick="setComplianceRoleFilter('petugas')" class="subtab-btn !py-1 !px-2">Kebersihan</button>
+              <button type="button" id="comp-flt-teknisi" onclick="setComplianceRoleFilter('teknisi')" class="subtab-btn !py-1 !px-2">Teknisi</button>
             </div>
           </div>
           <div class="overflow-x-auto">
-            <table class="w-full text-[11px] min-w-[520px]">
+            <table class="w-full text-[11px] min-w-[580px]">
               <thead>
                 <tr class="text-left text-slate-400 border-b border-slate-200">
-                  <th class="py-1.5">Petugas</th>
+                  <th class="py-1.5">Nama Petugas</th>
                   <th class="py-1.5">Peran</th>
-                  <th class="py-1.5 text-center">Laporan</th>
+                  <th class="py-1.5 text-center">Form Diisi</th>
+                  <th class="py-1.5 text-center">Ceklis 100%</th>
+                  <th class="py-1.5 text-center">Foto Bukti</th>
                   <th class="py-1.5 text-center">Rata Skor</th>
-                  <th class="py-1.5 text-center">Ceklis Lengkap</th>
                   <th class="py-1.5 text-right">Kepatuhan</th>
                 </tr>
               </thead>
@@ -878,24 +959,33 @@
           </div>
         </div>
 
-        <!-- TABEL LAPORAN KERUSAKAN -->
+        <!-- 6. TABEL LAPORAN KERUSAKAN -->
         <div class="glass-card rounded-3xl p-4 shadow-sm space-y-2.5">
-          <div class="flex items-center gap-2">
-            <i data-lucide="wrench" class="w-4 h-4 text-purple-600"></i>
-            <div>
-              <h3 class="text-xs font-extrabold text-slate-900 uppercase">Data Laporan Perbaikan / Kerusakan</h3>
-              <p class="text-[10px] text-slate-500 font-semibold">Seluruh tiket kerusakan kamar beserta status penanganan teknisi.</p>
+          <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+            <div class="flex items-start gap-2">
+              <div class="w-8 h-8 rounded-xl bg-purple-50 text-purple-600 flex items-center justify-center shrink-0"><i data-lucide="wrench" class="w-4 h-4"></i></div>
+              <div>
+                <h3 class="text-xs font-extrabold text-slate-900 uppercase">6. Tabel Laporan Kerusakan Fasilitas</h3>
+                <p id="repair-table-summary-line" class="text-[10px] text-slate-500 font-semibold">Seluruh tiket kerusakan kamar beserta status penanganan teknisi.</p>
+              </div>
+            </div>
+            <div class="flex flex-wrap gap-1 bg-slate-100 p-1 rounded-xl self-start sm:self-auto">
+              <button type="button" id="rep-flt-all" onclick="setRepairTableFilter('all')" class="subtab-btn subtab-btn-active !py-1 !px-2">Semua</button>
+              <button type="button" id="rep-flt-menunggu" onclick="setRepairTableFilter('menunggu')" class="subtab-btn !py-1 !px-2">Menunggu</button>
+              <button type="button" id="rep-flt-proses" onclick="setRepairTableFilter('proses')" class="subtab-btn !py-1 !px-2">Dikerjakan</button>
+              <button type="button" id="rep-flt-selesai" onclick="setRepairTableFilter('selesai')" class="subtab-btn !py-1 !px-2">Selesai</button>
             </div>
           </div>
           <div class="overflow-x-auto">
-            <table class="w-full text-[11px] min-w-[560px]">
+            <table class="w-full text-[11px] min-w-[600px]">
               <thead>
                 <tr class="text-left text-slate-400 border-b border-slate-200">
                   <th class="py-1.5">Waktu</th>
-                  <th class="py-1.5">Unit</th>
+                  <th class="py-1.5">Kamar</th>
                   <th class="py-1.5">Kategori &amp; Detail</th>
                   <th class="py-1.5">Pelapor</th>
-                  <th class="py-1.5">Penanggung Jawab</th>
+                  <th class="py-1.5">Teknisi PIC</th>
+                  <th class="py-1.5 text-center">Foto</th>
                   <th class="py-1.5 text-right">Status</th>
                 </tr>
               </thead>
@@ -1012,6 +1102,7 @@
               <i data-lucide="plus" class="w-3.5 h-3.5"></i> Tambah Akun
             </button>
             <div id="form-user-error" class="hidden text-[10.5px] font-bold text-rose-600 bg-rose-50 border border-rose-100 rounded-xl p-2 leading-snug"></div>
+              <div id="form-user-success" class="hidden text-[10.5px] font-bold text-emerald-700 bg-emerald-50 border border-emerald-200 rounded-xl p-2 leading-snug"></div>
           </form>
           <div id="master-user-list" class="space-y-1.5 pt-1.5"></div>
         </div>
@@ -1066,17 +1157,17 @@
             <div id="master-shift-list" class="space-y-1.5 pt-1.5"></div>
           </div>
 
-          <!-- MASTER ITEM CEKLIS PETUGAS KEBERSIHAN -->
-          <div class="glass-card rounded-3xl p-4 sm:p-5 shadow-sm space-y-3">
-            <div class="flex items-center justify-between gap-2">
-              <div class="flex items-center gap-2.5">
+          <!-- MASTER ITEM CEKLIS PETUGAS KEBERSIHAN (RESPONSIF TANPA GESER SAMPING) -->
+          <div class="glass-card rounded-3xl p-4 sm:p-5 shadow-sm space-y-3 overflow-hidden">
+            <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+              <div class="flex items-center gap-2.5 min-w-0">
                 <div class="w-8 h-8 rounded-xl bg-teal-50 text-teal-600 flex items-center justify-center shrink-0"><i data-lucide="sparkles" class="w-4 h-4"></i></div>
-                <div>
+                <div class="min-w-0">
                   <span class="text-[9.5px] font-extrabold uppercase tracking-wider text-teal-600">Ceklis Kebersihan</span>
                   <h3 class="text-sm font-extrabold text-slate-900 leading-tight">Checklist Petugas Kebersihan</h3>
                 </div>
               </div>
-              <div class="flex flex-wrap gap-1 bg-slate-100 p-1 rounded-xl">
+              <div class="flex flex-wrap gap-1 bg-slate-100 p-1 rounded-xl self-start sm:self-auto shrink-0">
                 <button type="button" id="filter-master-item-all" onclick="setMasterItemFilter('all')" class="subtab-btn subtab-btn-active !py-1 !px-2">Semua</button>
                 <button type="button" id="filter-master-item-rutin" onclick="setMasterItemFilter('rutin')" class="subtab-btn !py-1 !px-2">Rutin</button>
                 <button type="button" id="filter-master-item-pulang" onclick="setMasterItemFilter('pulang')" class="subtab-btn !py-1 !px-2">Pulang</button>
@@ -1390,7 +1481,7 @@
     </div>
   </div>
 
-  <!-- MODAL TENTANG APLIKASI (DIPERBARUI LENGKAP & PROFESIONAL) -->
+  <!-- MODAL TENTANG APLIKASI & DOKUMENTASI -->
   <div id="modal-about" class="hidden fixed inset-0 z-50 bg-slate-900/65 backdrop-blur-xs flex items-end sm:items-center justify-center p-3">
     <div class="bg-white w-full max-w-lg rounded-3xl p-5 shadow-2xl max-h-[88vh] overflow-y-auto space-y-4">
       <div class="flex items-start justify-between gap-2 border-b border-slate-100 pb-3">
@@ -1401,7 +1492,7 @@
           <div>
             <span class="text-[9.5px] font-extrabold uppercase tracking-wider text-teal-600">RS Khusus Bedah SS Medika</span>
             <h3 class="text-sm sm:text-base font-extrabold text-slate-900">Tentang Aplikasi Cek Kesiapan Kamar</h3>
-            <p class="text-[10.5px] text-slate-500">Versi Sistem 9.0 • Enterprise Hospital Operations</p>
+            <p class="text-[10.5px] text-slate-500">Versi Sistem 9.6 • Enterprise Hospital Operations</p>
           </div>
         </div>
         <button type="button" onclick="closeActiveModal('modal-about')" class="p-1.5 rounded-lg bg-slate-100 text-slate-500"><i data-lucide="x" class="w-4 h-4"></i></button>
@@ -1438,8 +1529,37 @@
         <ul class="text-[11px] text-slate-700 space-y-1.5 leading-relaxed list-disc pl-4">
           <li><strong>Mempercepat Turnaround Time Kamar:</strong> Memangkas waktu tunggu pasien rawat inap melalui koordinasi paralel antara tim kebersihan, teknisi, dan unit gizi.</li>
           <li><strong>Zero Miskomunikasi Lintas Unit:</strong> Setiap status kamar (Kosong, Proses Disiapkan, Menunggu Approve, Siap Pakai, Maintenance) terpantau akurat di seluruh unit termasuk pos Security.</li>
-          <li><strong>Akuntabilitas &amp; Standar Mutu Akreditasi:</strong> Dokumentasi foto ber-watermark waktu &amp; petugas serta rekap kedisiplinan otomatis mendukung audit mutu pelayanan rumah sakit (PDF/Excel).</li>
+          <li><strong>Akuntabilitas &amp; Standar Mutu Akreditasi:</strong> Dokumentasi foto ber-watermark waktu &amp; petugas serta analitik kepatuhan otomatis mendukung audit mutu pelayanan rumah sakit (PDF/Excel).</li>
         </ul>
+      </div>
+
+      <!-- 4. DOKUMENTASI & PANDUAN PENGGUNAAN (DENGAN INPUT LINK UNTUK MANAJEMEN) -->
+      <div class="rounded-2xl bg-amber-50/80 border border-amber-200 p-3.5 space-y-2.5">
+        <div class="flex items-center justify-between gap-2">
+          <h4 class="text-xs font-extrabold text-amber-950 flex items-center gap-1.5">
+            <i data-lucide="book-open" class="w-4 h-4 text-amber-600"></i> 4. Dokumentasi &amp; Panduan Aplikasi
+          </h4>
+          <span id="doc-link-status-badge" class="text-[9px] font-extrabold px-2 py-0.5 rounded-full bg-slate-200 text-slate-700">Belum Diatur</span>
+        </div>
+
+        <div id="doc-link-viewer-box" class="space-y-2">
+          <p class="text-[11px] text-slate-600">Belum ada tautan dokumentasi yang diterapkan. Manajemen dapat memasukkan link dokumentasi di bawah ini.</p>
+        </div>
+
+        <div id="doc-link-admin-box" class="hidden pt-2.5 border-t border-amber-200/80 space-y-2">
+          <span class="text-[10px] font-extrabold uppercase tracking-wider text-amber-800 block">Pengaturan Link Dokumentasi (Khusus Manajemen)</span>
+          <input type="text" id="about-doc-title-input" maxlength="80" placeholder="Judul Dokumentasi (misal: Buku Panduan &amp; SOP Aplikasi)" class="w-full px-3 py-2 rounded-xl bg-white border border-amber-300 text-xs font-bold text-slate-800 outline-none focus:border-amber-500" />
+          <input type="url" id="about-doc-url-input" maxlength="500" placeholder="Masukkan URL dokumentasi (https://...)" class="w-full px-3 py-2 rounded-xl bg-white border border-amber-300 text-xs font-semibold text-slate-800 outline-none focus:border-amber-500" />
+          <div class="flex items-center gap-2">
+            <button type="button" id="btn-save-doc-link" onclick="saveDocumentationLink()" class="flex-1 py-2 px-3 bg-amber-600 hover:bg-amber-700 text-white rounded-xl text-[11px] font-extrabold flex items-center justify-center gap-1.5 shadow-sm">
+              <i data-lucide="link" class="w-3.5 h-3.5"></i> Simpan Link Dokumentasi
+            </button>
+            <button type="button" id="btn-clear-doc-link" onclick="clearDocumentationLink()" class="hidden py-2 px-2.5 bg-white hover:bg-rose-50 text-rose-600 border border-rose-200 rounded-xl text-[11px] font-extrabold">
+              Hapus
+            </button>
+          </div>
+          <p id="doc-link-feedback" class="hidden text-[10.5px] font-bold"></p>
+        </div>
       </div>
 
       <!-- Undangan & Install PWA -->
@@ -1459,6 +1579,6 @@
     </div>
   </div>
 
-  <script src="app.js?v=9.5"></script>
+  <script src="app.js?v=9.6"></script>
 </body>
 </html>
