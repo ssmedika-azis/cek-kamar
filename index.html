@@ -164,12 +164,17 @@
 
     /* ===== Caption status pada tombol aksi kamar (dasbor) ===== */
     .dash-action-caption { display: flex; align-items: center; gap: 0.35rem; font-size: 9.5px; font-weight: 800; padding: 0 0.1rem; }
-    .master-list-row { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; row-gap: 0.45rem; gap: 0.6rem; padding: 0.55rem 0.7rem; border-radius: 0.9rem; background: #f8fafc; border: 1px solid #eef2f7; }
-    .master-list-row > div:first-child, .master-list-row > span:first-child { min-width: 0; flex: 1 1 10.5rem; }
+    #tab-master, #tab-master .glass-card, #tab-master .space-y-2\.5 { min-width: 0; max-width: 100%; }
+    #master-item-list, #master-unit-list, #master-user-list, #master-shift-list, #master-tech-item-list, #master-damage-cat-list, #master-fix-cat-list { max-width: 100%; }
+    .master-list-row { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; row-gap: 0.45rem; gap: 0.55rem; padding: 0.55rem 0.7rem; border-radius: 0.9rem; background: #f8fafc; border: 1px solid #eef2f7; max-width: 100%; overflow: hidden; }
+    .master-list-row > * { min-width: 0; max-width: 100%; }
+    .master-list-row > div:first-child, .master-list-row > span:first-child { flex: 1 1 10rem; min-width: 0; }
     .master-list-row > div:last-child, .master-list-row > button { flex-shrink: 0; }
-    .master-list-row p { min-width: 0; }
+    .master-list-row p { min-width: 0; overflow-wrap: anywhere; }
     .master-list-row .master-list-chip { white-space: nowrap; }
     .master-list-chip { display: inline-flex; align-items: center; font-size: 9px; font-weight: 800; padding: 1px 8px; border-radius: 9999px; }
+    #form-add-item input, #form-add-item select, #form-add-tech-item input, #form-add-shift input, #form-add-unit input, #form-add-user input, #form-add-user select, #form-add-damage-cat input, #form-add-fix-cat input { max-width: 100%; }
+    .filter-chip-row { display: flex; flex-wrap: wrap; gap: 0.35rem; }
 
     @keyframes badgePulse {
       0%, 100% { transform: scale(1); }
@@ -773,6 +778,30 @@
           </div>
         </div>
 
+        <!-- GRAFIK TREN KAMAR & KINERJA PETUGAS -->
+        <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
+          <div class="glass-card rounded-3xl p-4 shadow-sm space-y-2">
+            <div class="flex items-center gap-2">
+              <i data-lucide="trending-up" class="w-4 h-4 text-teal-600"></i>
+              <div>
+                <h3 class="text-xs font-extrabold text-slate-900">Tren Penggunaan Kamar</h3>
+                <p class="text-[10px] text-slate-500 font-semibold">Aktivitas kamar terisi vs kosong/bersih, 7 hari terakhir</p>
+              </div>
+            </div>
+            <div class="h-44 relative"><canvas id="chart-room-trend"></canvas></div>
+          </div>
+          <div class="glass-card rounded-3xl p-4 shadow-sm space-y-2">
+            <div class="flex items-center gap-2">
+              <i data-lucide="users" class="w-4 h-4 text-indigo-600"></i>
+              <div>
+                <h3 class="text-xs font-extrabold text-slate-900">Grafik Kinerja Petugas</h3>
+                <p class="text-[10px] text-slate-500 font-semibold">Kebersihan &amp; Teknisi: tugas selesai vs berjalan</p>
+              </div>
+            </div>
+            <div class="h-44 relative"><canvas id="chart-staff-performance"></canvas></div>
+          </div>
+        </div>
+
         <!-- TABEL REKAP PEMAKAIAN KAMAR -->
         <div class="glass-card rounded-3xl p-4 shadow-sm space-y-2.5">
           <div class="flex items-center justify-between">
@@ -809,6 +838,85 @@
                 </tr>
               </thead>
               <tbody id="discipline-tbody"></tbody>
+            </table>
+          </div>
+        </div>
+
+        <!-- TABEL RESPON PETUGAS TERHADAP PERMINTAAN PERAWAT -->
+        <div class="glass-card rounded-3xl p-4 shadow-sm space-y-2.5">
+          <div class="flex items-center gap-2">
+            <i data-lucide="message-square-reply" class="w-4 h-4 text-sky-600"></i>
+            <div>
+              <h3 class="text-xs font-extrabold text-slate-900 uppercase">Respon Petugas atas Permintaan Perawat</h3>
+              <p class="text-[10px] text-slate-500 font-semibold">Menampilkan tanggapan petugas kebersihan dan teknisi beserta lama respons.</p>
+            </div>
+          </div>
+          <div class="overflow-x-auto">
+            <table class="w-full text-[11px] min-w-[560px]">
+              <thead>
+                <tr class="text-left text-slate-400 border-b border-slate-200">
+                  <th class="py-1.5">Waktu Permintaan</th>
+                  <th class="py-1.5">Unit</th>
+                  <th class="py-1.5">Jenis Permintaan</th>
+                  <th class="py-1.5">Pengaju</th>
+                  <th class="py-1.5">Ditanggapi Oleh</th>
+                  <th class="py-1.5 text-center">Lama Respons</th>
+                  <th class="py-1.5 text-right">Status</th>
+                </tr>
+              </thead>
+              <tbody id="nurse-response-tbody"></tbody>
+            </table>
+          </div>
+        </div>
+
+        <!-- TABEL KEPATUHAN CHECKLIST -->
+        <div class="glass-card rounded-3xl p-4 shadow-sm space-y-2.5">
+          <div class="flex items-center gap-2">
+            <i data-lucide="clipboard-check" class="w-4 h-4 text-teal-600"></i>
+            <div>
+              <h3 class="text-xs font-extrabold text-slate-900 uppercase">Kepatuhan Pengisian Checklist Petugas</h3>
+              <p class="text-[10px] text-slate-500 font-semibold">Petugas kebersihan dan teknisi: kelengkapan ceklis dan rata-rata skor.</p>
+            </div>
+          </div>
+          <div class="overflow-x-auto">
+            <table class="w-full text-[11px] min-w-[520px]">
+              <thead>
+                <tr class="text-left text-slate-400 border-b border-slate-200">
+                  <th class="py-1.5">Petugas</th>
+                  <th class="py-1.5">Peran</th>
+                  <th class="py-1.5 text-center">Laporan</th>
+                  <th class="py-1.5 text-center">Rata Skor</th>
+                  <th class="py-1.5 text-center">Ceklis Lengkap</th>
+                  <th class="py-1.5 text-right">Kepatuhan</th>
+                </tr>
+              </thead>
+              <tbody id="checklist-compliance-tbody"></tbody>
+            </table>
+          </div>
+        </div>
+
+        <!-- TABEL LAPORAN KERUSAKAN -->
+        <div class="glass-card rounded-3xl p-4 shadow-sm space-y-2.5">
+          <div class="flex items-center gap-2">
+            <i data-lucide="wrench" class="w-4 h-4 text-purple-600"></i>
+            <div>
+              <h3 class="text-xs font-extrabold text-slate-900 uppercase">Laporan Kerusakan Teknis</h3>
+              <p class="text-[10px] text-slate-500 font-semibold">Tiket perbaikan kamar dan status penanganan teknisi.</p>
+            </div>
+          </div>
+          <div class="overflow-x-auto">
+            <table class="w-full text-[11px] min-w-[560px]">
+              <thead>
+                <tr class="text-left text-slate-400 border-b border-slate-200">
+                  <th class="py-1.5">Waktu</th>
+                  <th class="py-1.5">Unit</th>
+                  <th class="py-1.5">Kategori &amp; Detail</th>
+                  <th class="py-1.5">Pelapor</th>
+                  <th class="py-1.5">Penanggung Jawab</th>
+                  <th class="py-1.5 text-right">Status</th>
+                </tr>
+              </thead>
+              <tbody id="repair-report-tbody"></tbody>
             </table>
           </div>
         </div>
@@ -920,6 +1028,7 @@
             <button type="submit" id="btn-save-user" class="w-full py-2.5 bg-indigo-600 hover:bg-indigo-700 active:scale-[0.99] text-white rounded-xl text-xs font-extrabold flex items-center justify-center gap-1.5 shadow-sm transition">
               <i data-lucide="plus" class="w-3.5 h-3.5"></i> Tambah Akun
             </button>
+            <div id="form-user-error" class="hidden text-[10.5px] font-bold text-rose-600 bg-rose-50 border border-rose-100 rounded-xl p-2 leading-snug"></div>
           </form>
           <div id="master-user-list" class="space-y-1.5 pt-1.5"></div>
         </div>
@@ -984,7 +1093,7 @@
                   <h3 class="text-sm font-extrabold text-slate-900 leading-tight">Checklist Petugas Kebersihan</h3>
                 </div>
               </div>
-              <div class="flex gap-1 bg-slate-100 p-1 rounded-xl">
+              <div class="flex flex-wrap gap-1 bg-slate-100 p-1 rounded-xl">
                 <button type="button" id="filter-master-item-all" onclick="setMasterItemFilter('all')" class="subtab-btn subtab-btn-active !py-1 !px-2">Semua</button>
                 <button type="button" id="filter-master-item-rutin" onclick="setMasterItemFilter('rutin')" class="subtab-btn !py-1 !px-2">Rutin</button>
                 <button type="button" id="filter-master-item-pulang" onclick="setMasterItemFilter('pulang')" class="subtab-btn !py-1 !px-2">Pulang</button>
@@ -1367,6 +1476,6 @@
     </div>
   </div>
 
-  <script src="app.js?v=9.3"></script>
+  <script src="app.js?v=9.4"></script>
 </body>
 </html>

@@ -4,7 +4,7 @@
 // Pengaturan Hak Akses Role, Sakelar Approval Ganda, & 5 Lapisan Keamanan
 // ============================================================================
 
-const APP_VERSION = '9.3';
+const APP_VERSION = '9.4';
 const SUPABASE_URL = 'https://ymxpxrrjxnujygabrhsg.supabase.co';
 const SUPABASE_ANON_KEY = 'sb_publishable_AXcmTZqRh9W-Qs0yoEcUdQ_bxLpar50';
 const AUTH_EMAIL_DOMAIN = '@ssmedika.local';
@@ -3894,8 +3894,14 @@ document.getElementById('form-master-edit')?.addEventListener('submit', async (e
       const payload = { p_action: 'update', p_username: rec.username, p_full_name: fullName, p_role: role };
       if (password) payload.p_password = password;
       const { error } = await db.rpc('admin_manage_user', payload);
-      if (error) return alert('Gagal memperbarui akun: ' + error.message);
-      await logAuditEvent('Edit Akun Pengguna', rec.username, `Role: ${roleLabel(role)}`);
+      if (error) {
+        const fb = await db.from('app_users').update({ full_name: fullName, role }).eq('id', rec.id);
+        if (fb.error) return alert('Gagal memperbarui akun: ' + error.message + ' (fallback: ' + fb.error.message + ')');
+        await logAuditEvent('Edit Profil Akun (fallback)', rec.username, `Role: ${roleLabel(role)}`);
+        alert('Profil akun diperbarui. Catatan: RPC pengaturan penuh tidak merespons (' + error.message + '); password tidak diubah.');
+      } else {
+        await logAuditEvent('Edit Akun Pengguna', rec.username, `Role: ${roleLabel(role)}`);
+      }
     } else if (kind === 'unit') {
       const code = sanitizeInput(document.getElementById('me-code').value, 20);
       const name = sanitizeInput(document.getElementById('me-name').value, 50);
@@ -3940,26 +3946,53 @@ document.getElementById('form-master-edit')?.addEventListener('submit', async (e
 // ==================== CRUD PENGATURAN MANAJEMEN ====================
 document.getElementById('form-add-user')?.addEventListener('submit', async (e) => {
   e.preventDefault();
-  if (!isManagerRole()) return alert('Hanya Manajemen yang dapat mengelola akun.');
+  const errBox = document.getElementById('form-user-error');
+  const btn = document.getElementById('btn-save-user');
+  const showError = (msg) => { if (errBox) { errBox.textContent = msg; errBox.classList.remove('hidden'); } };
+  if (errBox) errBox.classList.add('hidden');
+  if (!isManagerRole()) return showError('Hanya akun Manajemen yang dapat menambah pengguna.');
+
   const fullName = sanitizeInput(document.getElementById('new-user-fullname').value, 60);
   const username = sanitizeInput(document.getElementById('new-user-username').value, 40).toLowerCase();
   const password = String(document.getElementById('new-user-password').value || '').trim();
   const role = sanitizeInput(document.getElementById('new-user-role').value, 24).toLowerCase();
 
-  if (password.length < 6) return alert('Password minimal 6 karakter demi keamanan.');
+  if (fullName.length < 3) return showError('Nama lengkap minimal 3 karakter.');
+  if (!/^[a-z0-9_.]{3,40}$/.test(username)) return showError('Username hanya boleh huruf kecil, angka, titik, atau garis bawah (3–40 karakter).');
+  if (usersData.some(u => String(u.username || '').toLowerCase() === username)) return showError('Username "' + username + '" sudah dipakai akun lain.');
+  if (password.length < 6) return showError('Password minimal 6 karakter demi keamanan.');
 
-  const { error } = await db.rpc('admin_manage_user', {
-    p_action: 'create',
-    p_username: username,
-    p_password: password,
-    p_full_name: fullName,
-    p_role: role
-  });
-  if (error) return alert('Gagal menyimpan akun: ' + error.message);
-  await logAuditEvent('Tambah Akun Pengguna', username, `Role: ${roleLabel(role)}`);
-  e.target.reset();
-  await loadAllData();
-  alert(`Akun ${fullName} (${roleLabel(role)}) berhasil dibuat dengan enkripsi password.`);
+  const oldLabel = btn?.textContent;
+  if (btn) { btn.disabled = true; btn.textContent = 'Menyimpan...'; }
+  try {
+    const { error } = await db.rpc('admin_manage_user', {
+      p_action: 'create',
+      p_username: username,
+      p_password: password,
+      p_full_name: fullName,
+      p_role: role
+    });
+    if (error) {
+      const fb = await db.from('app_users').insert([{ username, full_name: fullName, role, is_active: true }]).select();
+      if (fb.error) {
+        showError('Gagal menyimpan akun. RPC: ' + error.message + ' | Profil: ' + fb.error.message);
+        return;
+      }
+      await logAuditEvent('Tambah Profil Akun (fallback)', username, `Role: ${roleLabel(role)}`);
+      await loadAllData();
+      e.target.reset();
+      showError('Profil akun dibuat, tetapi fungsi pembuat akun Supabase (admin_manage_user) tidak merespons: ' + error.message + '. Hubungi admin untuk mengaktifkan login & password akun ini.');
+      return;
+    }
+    await logAuditEvent('Tambah Akun Pengguna', username, `Role: ${roleLabel(role)}`);
+    e.target.reset();
+    await loadAllData();
+    alert(`Akun ${fullName} (${roleLabel(role)}) berhasil dibuat.`);
+  } catch (err) {
+    showError('Terjadi kesalahan: ' + (err?.message || err));
+  } finally {
+    if (btn) { btn.disabled = false; btn.textContent = oldLabel; }
+  }
 });
 
 function renderUsers() {
@@ -4211,6 +4244,8 @@ function initExportPeriodInputs() {
 }
 
 let analyticsTrafficChart = null;
+let analyticsUsageChart = null;
+let analyticsStaffChart = null;
 
 function avgNumeric(arr) {
   const nums = arr.filter(n => typeof n === 'number' && !isNaN(n));
@@ -4298,6 +4333,20 @@ function renderAnalyticsMasterTables() {
 
   const usageBody = document.getElementById('room-usage-period-tbody');
   if (usageBody) {
+    const statusBadge = (eff) => {
+      const map = {
+        siap: ['Siap Pakai', 'bg-emerald-50 text-emerald-700'],
+        kosong: ['Kosong', 'bg-sky-50 text-sky-700'],
+        proses_disiapkan: ['Disiapkan', 'bg-amber-50 text-amber-700'],
+        pending_approval: ['Menunggu Approve', 'bg-amber-50 text-amber-700'],
+        pending_approval_mgmt: ['Approve Manajemen', 'bg-amber-50 text-amber-700'],
+        perlu_perbaikan: ['Perlu Perbaikan', 'bg-rose-50 text-rose-700'],
+        maintenance: ['Maintenance', 'bg-slate-100 text-slate-600'],
+        dibersihkan: ['Dibersihkan', 'bg-teal-50 text-teal-700']
+      };
+      const [label, cls] = map[eff] || [eff, 'bg-slate-100 text-slate-600'];
+      return `<span class="ml-1.5 text-[9px] font-extrabold px-1.5 py-0.5 rounded-full ${cls}">${label}</span>`;
+    };
     usageBody.innerHTML = unitsData.map(u => {
       const eff = getEffectiveUnitStatus(u);
       const terisi = eff !== 'kosong';
@@ -4305,7 +4354,7 @@ function renderAnalyticsMasterTables() {
         String(r.unit_id || '') === String(u.id) || normalizeText(r.unit_name) === normalizeText(u.unit_name)
       ).length;
       return `<tr class="border-t border-slate-100">
-        <td class="py-1.5 font-bold text-slate-700">${escapeHtml(u.unit_name)}<span class="text-[9.5px] text-slate-400 font-semibold"> (${escapeHtml(u.unit_code || '-')})</span></td>
+        <td class="py-1.5 font-bold text-slate-700">${escapeHtml(u.unit_name)}<span class="text-[9.5px] text-slate-400 font-semibold"> (${escapeHtml(u.unit_code || '-')})</span>${statusBadge(eff)}</td>
         <td class="py-1.5 text-center">${terisi ? '<span class="text-emerald-600 font-extrabold">●</span>' : '<span class="text-slate-300">–</span>'}</td>
         <td class="py-1.5 text-center">${eff === 'kosong' ? '<span class="text-sky-600 font-extrabold">●</span>' : '<span class="text-slate-300">–</span>'}</td>
         <td class="py-1.5 text-right font-extrabold text-slate-700">${aktivitas}</td>
@@ -4344,6 +4393,180 @@ function renderAnalyticsMasterTables() {
   }
 }
 
+function shortPersonName(name) {
+  return String(name || '').trim().split(/\s+/).slice(0, 2).join(' ');
+}
+function recordTrafficBucket(r) {
+  if (isRepairRecord(r)) return 'terisi';
+  if (isNurseRequestRecord(r)) {
+    const t = getNurseRequestTypeFromString((r.notes || '') + ' ' + (r.shift || '')).key;
+    if (t === 'pulang' || t === 'bersihkan') return 'kosong';
+    return 'terisi';
+  }
+  return isInspectionOfficiallyApproved(r) ? 'terisi' : 'kosong';
+}
+
+function renderRoomTrendChart() {
+  const canvas = document.getElementById('chart-room-trend');
+  if (!canvas || typeof Chart === 'undefined') return;
+  const days = [];
+  const now = new Date();
+  for (let i = 6; i >= 0; i--) days.push(new Date(now.getFullYear(), now.getMonth(), now.getDate() - i));
+  const labels = days.map(d => d.toLocaleDateString('id-ID', { day: '2-digit', month: 'short' }));
+  const terisi = [], kosong = [];
+  days.forEach(d => {
+    const key = getLocalYmd(d.toISOString());
+    let t = 0, k = 0;
+    inspectionsData.forEach(r => {
+      if (r.created_at && getLocalYmd(r.created_at) === key) {
+        if (recordTrafficBucket(r) === 'terisi') t++; else k++;
+      }
+    });
+    terisi.push(t); kosong.push(k);
+  });
+  if (analyticsUsageChart) { analyticsUsageChart.destroy(); analyticsUsageChart = null; }
+  analyticsUsageChart = new Chart(canvas.getContext('2d'), {
+    type: 'line',
+    data: { labels, datasets: [
+      { label: 'Terisi / Aktivitas Siap', data: terisi, borderColor: '#0d9488', backgroundColor: 'rgba(13,148,136,0.15)', tension: 0.35, fill: true, pointRadius: 3 },
+      { label: 'Kosong / Dibersihkan', data: kosong, borderColor: '#0ea5e9', backgroundColor: 'rgba(14,165,233,0.12)', tension: 0.35, fill: true, pointRadius: 3 }
+    ] },
+    options: {
+      responsive: true, maintainAspectRatio: false,
+      plugins: { legend: { labels: { boxWidth: 10, font: { size: 9 } } } },
+      scales: {
+        x: { grid: { display: false }, ticks: { font: { size: 9 }, color: '#64748b' } },
+        y: { beginAtZero: true, ticks: { precision: 0, font: { size: 9 }, color: '#64748b' }, grid: { color: '#f1f5f9' } }
+      }
+    }
+  });
+}
+
+function renderStaffPerformanceChart() {
+  const canvas = document.getElementById('chart-staff-performance');
+  if (!canvas || typeof Chart === 'undefined') return;
+  const byName = {};
+  inspectionsData.forEach(r => {
+    const role = r.inspector_role || '';
+    if (!['petugas', 'teknisi'].includes(role)) return;
+    const name = String(r.inspector_name || 'Petugas').trim() || 'Petugas';
+    if (!byName[name]) byName[name] = { name, role, total: 0, done: 0 };
+    const b = byName[name];
+    b.total++;
+    if (isRepairRecord(r) ? getRepairTaskStatus(r) === 'selesai' : isInspectionOfficiallyApproved(r)) b.done++;
+  });
+  const arr = Object.values(byName).sort((a, b) => b.total - a.total).slice(0, 8);
+  if (analyticsStaffChart) { analyticsStaffChart.destroy(); analyticsStaffChart = null; }
+  analyticsStaffChart = new Chart(canvas.getContext('2d'), {
+    type: 'bar',
+    data: { labels: arr.map(x => shortPersonName(x.name)), datasets: [
+      { label: 'Selesai', data: arr.map(x => x.done), backgroundColor: 'rgba(13,148,136,0.85)', borderRadius: 6, maxBarThickness: 18 },
+      { label: 'Belum Selesai', data: arr.map(x => Math.max(0, x.total - x.done)), backgroundColor: 'rgba(203,213,225,0.9)', borderRadius: 6, maxBarThickness: 18 }
+    ] },
+    options: {
+      responsive: true, maintainAspectRatio: false,
+      plugins: { legend: { labels: { boxWidth: 10, font: { size: 9 } } } },
+      scales: {
+        x: { grid: { display: false }, ticks: { font: { size: 8.5 }, color: '#64748b' } },
+        y: { beginAtZero: true, ticks: { precision: 0, font: { size: 9 }, color: '#64748b' }, grid: { color: '#f1f5f9' } }
+      }
+    }
+  });
+}
+
+function renderNurseResponseTable() {
+  const body = document.getElementById('nurse-response-tbody');
+  if (!body) return;
+  const reqs = inspectionsData.filter(r => isNurseRequestRecord(r)).sort((a, b) => new Date(a.created_at) - new Date(b.created_at));
+  const rows = reqs.slice(0, 40).map(req => {
+    const type = getNurseRequestTypeFromString((req.notes || '') + ' ' + (req.shift || ''));
+    const sameAfter = inspectionsData.filter(r => r.id !== req.id && String(r.unit_id || '') === String(req.unit_id) && new Date(r.created_at) >= new Date(req.created_at));
+    let responder = '—', kind = '-', status = 'Menunggu Respons', minutes = null;
+    if (type.key === 'teknisi') {
+      kind = 'Teknisi';
+      const resp = sameAfter.find(r => isRepairRecord(r));
+      if (resp) {
+        responder = resp.inspector_name || 'Tim Teknisi';
+        minutes = Math.max(1, Math.round((new Date(resp.created_at) - new Date(req.created_at)) / 60000));
+        const st = getRepairTaskStatus(resp);
+        status = st === 'selesai' ? 'Selesai Diperbaiki' : st === 'proses' ? 'Dikerjakan Teknisi' : 'Ditanggapi, menunggu selesai';
+      }
+    } else {
+      kind = 'Kebersihan';
+      const resp = sameAfter.find(r => getRoomChecklistReports().includes(r));
+      if (resp) {
+        responder = resp.inspector_name || 'Petugas Kebersihan';
+        minutes = Math.max(1, Math.round((new Date(resp.created_at) - new Date(req.created_at)) / 60000));
+        status = isInspectionOfficiallyApproved(resp) ? 'Selesai Dibersihkan' : 'Ditanggapi, menunggu approve';
+      }
+    }
+    const statusCls = status.startsWith('Selesai') ? 'text-emerald-600' : (status.startsWith('Dikerjakan') || status.startsWith('Ditanggapi')) ? 'text-amber-600' : 'text-rose-500';
+    return `<tr class="border-t border-slate-100">
+      <td class="py-1.5 text-slate-600 whitespace-nowrap">${formatPreviewDate(req.created_at)}</td>
+      <td class="py-1.5 font-bold text-slate-800">${escapeHtml(req.unit_name || '-')}</td>
+      <td class="py-1.5"><span class="px-1.5 py-0.5 rounded-full text-[9.5px] font-extrabold ${type.badgeClass || 'bg-slate-100 text-slate-600'}">${type.label}</span></td>
+      <td class="py-1.5 text-slate-700">${escapeHtml(req.inspector_name || '-')}</td>
+      <td class="py-1.5 text-slate-700">${escapeHtml(responder)}</td>
+      <td class="py-1.5 text-center font-bold text-slate-700">${minutes === null ? '–' : minutes + ' mnt'}</td>
+      <td class="py-1.5 text-right font-extrabold ${statusCls}">${status}</td>
+    </tr>`;
+  });
+  body.innerHTML = rows.join('') || '<tr><td colspan="7" class="py-2.5 text-center text-[10.5px] text-slate-400">Belum ada permintaan perawat yang tercatat.</td></tr>';
+}
+
+function renderComplianceTable() {
+  const body = document.getElementById('checklist-compliance-tbody');
+  if (!body) return;
+  const byName = {};
+  inspectionsData.forEach(r => {
+    const role = r.inspector_role || '';
+    if (!['petugas', 'teknisi'].includes(role)) return;
+    const name = String(r.inspector_name || 'Petugas').trim() || 'Petugas';
+    if (!byName[name]) byName[name] = { name, role, total: 0, scores: [], complete: 0 };
+    const b = byName[name];
+    b.total++;
+    if (typeof r.readiness_score === 'number') b.scores.push(r.readiness_score);
+    const data = Array.isArray(r.checklist_data) ? r.checklist_data : [];
+    if (data.length > 0 && data.every(c => c.checked)) b.complete++;
+  });
+  const arr = Object.values(byName).sort((a, b) => b.total - a.total);
+  body.innerHTML = arr.map(b => {
+    const avg = avgNumeric(b.scores);
+    const pct = b.total ? Math.round(b.complete / b.total * 100) : 0;
+    return `<tr class="border-t border-slate-100">
+      <td class="py-1.5 font-bold text-slate-800">${escapeHtml(b.name)}</td>
+      <td class="py-1.5"><span class="px-1.5 py-0.5 rounded-full text-[9.5px] font-extrabold ${b.role === 'teknisi' ? 'bg-purple-50 text-purple-700' : 'bg-teal-50 text-teal-700'}">${b.role === 'teknisi' ? 'Teknisi' : 'Kebersihan'}</span></td>
+      <td class="py-1.5 text-center font-extrabold text-slate-700">${b.total}</td>
+      <td class="py-1.5 text-center font-extrabold text-indigo-600">${avg === null ? '–' : Math.round(avg) + '%'}</td>
+      <td class="py-1.5 text-center font-extrabold text-slate-700">${b.complete}/${b.total}</td>
+      <td class="py-1.5 text-right"><span class="px-2 py-0.5 rounded-full text-[10px] font-extrabold ${pct >= 85 ? 'bg-emerald-50 text-emerald-700' : pct >= 60 ? 'bg-amber-50 text-amber-700' : 'bg-rose-50 text-rose-600'}">${pct}%</span></td>
+    </tr>`;
+  }).join('') || '<tr><td colspan="6" class="py-2.5 text-center text-[10.5px] text-slate-400">Belum ada checklist petugas/teknisi.</td></tr>';
+}
+
+function renderRepairTable() {
+  const body = document.getElementById('repair-report-tbody');
+  if (!body) return;
+  const rows = getRepairReports().slice(0, 40);
+  body.innerHTML = rows.map(r => {
+    const meta = parseNotesMetadata(r.notes);
+    const cat = (meta.feedbackStatus || 'Teknis').replace(/\[.*?\]/g, '').trim();
+    const detail = (meta.feedbackDetail || meta.cleanNotes || '').replace(/\[.*?\]/g, '').split('\n')[0].trim();
+    const st = getRepairTaskStatus(r);
+    const stLabel = st === 'selesai' ? 'Selesai' : st === 'proses' ? 'Dikerjakan' : 'Menunggu';
+    const stCls = st === 'selesai' ? 'text-emerald-600' : st === 'proses' ? 'text-amber-600' : 'text-rose-500';
+    const pic = (meta.executor && meta.executor !== '__same__') ? meta.executor : 'Tim Teknisi';
+    return `<tr class="border-t border-slate-100">
+      <td class="py-1.5 text-slate-600 whitespace-nowrap">${formatPreviewDate(r.created_at)}</td>
+      <td class="py-1.5 font-bold text-slate-800">${escapeHtml(r.unit_name || '-')}</td>
+      <td class="py-1.5 text-slate-700"><span class="font-extrabold">${escapeHtml(cat)}</span>${detail ? `<div class="text-[10px] text-slate-500">${escapeHtml(detail.slice(0, 70))}</div>` : ''}</td>
+      <td class="py-1.5 text-slate-700">${escapeHtml(r.inspector_name || '-')}</td>
+      <td class="py-1.5 text-slate-700">${escapeHtml(pic)}</td>
+      <td class="py-1.5 text-right font-extrabold ${stCls}">${stLabel}</td>
+    </tr>`;
+  }).join('') || '<tr><td colspan="6" class="py-2.5 text-center text-[10.5px] text-slate-400">Belum ada laporan kerusakan.</td></tr>';
+}
+
 function renderAnalytics() {
   const countBadge = document.getElementById('export-filter-count');
   if (countBadge) countBadge.textContent = `${inspectionsData.length} Data`;
@@ -4357,7 +4580,12 @@ function renderAnalytics() {
   if (occEl) occEl.textContent = unitsData.length ? `${Math.round((siap / unitsData.length) * 100)}%` : '0%';
 
   renderTrafficChart();
+  renderRoomTrendChart();
+  renderStaffPerformanceChart();
   renderAnalyticsMasterTables();
+  renderNurseResponseTable();
+  renderComplianceTable();
+  renderRepairTable();
 
   const histEl = document.getElementById('history-list');
   if (histEl) {
