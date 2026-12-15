@@ -1442,7 +1442,10 @@
         <button type="button" onclick="closeActiveModal('modal-notifications')" class="p-1.5 rounded-lg bg-slate-100 text-slate-500"><i data-lucide="x" class="w-4 h-4"></i></button>
       </div>
       <div class="mt-2.5 p-2.5 rounded-2xl bg-slate-50 border border-slate-200 space-y-2">
-        <p id="notif-drawer-status" class="text-[10.5px] font-bold text-slate-700">Memeriksa status notifikasi...</p>
+        <div class="flex items-center justify-between gap-2">
+          <p id="notif-drawer-status" class="text-[10.5px] font-bold text-slate-700">Memeriksa status notifikasi...</p>
+          <button type="button" id="btn-toggle-sound-drawer" onclick="toggleSoundFromDrawer()" class="shrink-0 px-2.5 py-1 rounded-xl text-[10px] font-extrabold bg-emerald-100 text-emerald-800 border border-emerald-300">🔊 Suara: ON</button>
+        </div>
         <div class="grid grid-cols-2 gap-1.5">
           <button type="button" onclick="requestNativeNotificationPermission()" class="py-1.5 px-2.5 bg-teal-600 text-white rounded-xl text-[10.5px] font-extrabold">Aktifkan &amp; Sinkron Push</button>
           <button type="button" onclick="testNotificationAlert()" class="py-1.5 px-2.5 bg-indigo-600 text-white rounded-xl text-[10.5px] font-extrabold">Tes Suara</button>
@@ -1455,6 +1458,7 @@
           <button type="button" id="notif-filter-all" onclick="setNotifFilter('all')" class="py-1.5 px-2 rounded-lg text-[10px] font-extrabold text-slate-600">Semua</button>
         </div>
         <button type="button" onclick="markAllNotifsAsRead()" class="shrink-0 px-2.5 py-1.5 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-xl text-[10px] font-extrabold">Tandai Dibaca</button>
+        <button type="button" id="btn-clear-all-notifs" onclick="clearAllNotifsManager()" class="hidden shrink-0 px-2.5 py-1.5 bg-rose-100 hover:bg-rose-200 text-rose-700 rounded-xl text-[10px] font-extrabold">🗑️ Hapus</button>
       </div>
       <div id="notif-drawer-list" class="overflow-y-auto space-y-2 py-3 flex-1"></div>
     </div>
@@ -1563,7 +1567,7 @@
           <div>
             <span class="text-[9.5px] font-extrabold uppercase tracking-wider text-teal-600">RS Khusus Bedah SS Medika</span>
             <h3 class="text-sm sm:text-base font-extrabold text-slate-900">Tentang Aplikasi Cek Kesiapan Kamar</h3>
-            <p class="text-[10.5px] text-slate-500">Versi Sistem 9.9.6 • Enterprise Hospital Operations</p>
+            <p class="text-[10.5px] text-slate-500">Versi Sistem 9.9.7 • Enterprise Hospital Operations</p>
           </div>
         </div>
         <button type="button" onclick="closeActiveModal('modal-about')" class="p-1.5 rounded-lg bg-slate-100 text-slate-500"><i data-lucide="x" class="w-4 h-4"></i></button>
@@ -1649,6 +1653,6 @@
     </div>
   </div>
 
-  <script src="app.js?v=9.9.6"></script>
+  <script src="app.js?v=9.9.7"></script>
 </body>
 </html>

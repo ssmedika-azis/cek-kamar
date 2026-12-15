@@ -4,7 +4,7 @@
 // Pengaturan Hak Akses Role, Sakelar Approval Ganda, & 5 Lapisan Keamanan
 // ============================================================================
 
-const APP_VERSION = '9.9.6';
+const APP_VERSION = '9.9.7';
 const SUPABASE_URL = 'https://ymxpxrrjxnujygabrhsg.supabase.co';
 const SUPABASE_ANON_KEY = 'sb_publishable_AXcmTZqRh9W-Qs0yoEcUdQ_bxLpar50';
 const AUTH_EMAIL_DOMAIN = '@ssmedika.local';
@@ -265,7 +265,9 @@ const ALL_ROLE_KEYS = ['perawat', 'petugas', 'teknisi', 'dapur', 'security', 'ma
 const ROLE_PERMISSION_LABELS = {
   tab_dashboard: 'Akses Menu Dasbor Kamar',
   tab_inspect: 'Akses Menu Cek Kamar / Form',
-  tab_repair: 'Akses Menu Perbaikan Teknisi',
+  tab_repair: 'Akses Menu Tugas Teknisi',
+  tab_maintenance: 'Akses Menu Maintenance Kamar',
+  tab_repair_request: 'Akses Menu Form Permintaan Perbaikan',
   tab_dapur: 'Akses Menu Dapur / Penyajian',
   tab_security: 'Akses Menu Pantau Security',
   tab_analytics: 'Akses Menu Analitik & Laporan',
@@ -279,27 +281,27 @@ const ROLE_PERMISSION_LABELS = {
 
 const DEFAULT_ROLE_PERMISSIONS = {
   perawat: {
-    tab_dashboard: true, tab_inspect: true, tab_repair: false, tab_dapur: false, tab_security: false, tab_analytics: false, tab_master: false,
+    tab_dashboard: true, tab_inspect: true, tab_repair: false, tab_maintenance: false, tab_repair_request: true, tab_dapur: false, tab_security: false, tab_analytics: false, tab_master: false,
     act_siapkan_kamar: true, act_pasien_pulang: true, act_panggil_teknisi: true, act_info_dapur: true, act_approve_kamar: true
   },
   petugas: {
-    tab_dashboard: false, tab_inspect: true, tab_repair: false, tab_dapur: false, tab_security: false, tab_analytics: true, tab_master: false,
+    tab_dashboard: false, tab_inspect: true, tab_repair: false, tab_maintenance: false, tab_repair_request: true, tab_dapur: false, tab_security: false, tab_analytics: true, tab_master: false,
     act_siapkan_kamar: false, act_pasien_pulang: false, act_panggil_teknisi: false, act_info_dapur: false, act_approve_kamar: false
   },
   teknisi: {
-    tab_dashboard: false, tab_inspect: false, tab_repair: true, tab_dapur: false, tab_security: false, tab_analytics: true, tab_master: false,
+    tab_dashboard: false, tab_inspect: false, tab_repair: true, tab_maintenance: true, tab_repair_request: true, tab_dapur: false, tab_security: false, tab_analytics: true, tab_master: false,
     act_siapkan_kamar: false, act_pasien_pulang: false, act_panggil_teknisi: false, act_info_dapur: false, act_approve_kamar: false
   },
   dapur: {
-    tab_dashboard: false, tab_inspect: false, tab_repair: false, tab_dapur: true, tab_security: false, tab_analytics: false, tab_master: false,
+    tab_dashboard: false, tab_inspect: false, tab_repair: false, tab_maintenance: false, tab_repair_request: false, tab_dapur: true, tab_security: false, tab_analytics: false, tab_master: false,
     act_siapkan_kamar: false, act_pasien_pulang: false, act_panggil_teknisi: false, act_info_dapur: false, act_approve_kamar: false
   },
   security: {
-    tab_dashboard: false, tab_inspect: false, tab_repair: false, tab_dapur: false, tab_security: true, tab_analytics: false, tab_master: false,
+    tab_dashboard: false, tab_inspect: false, tab_repair: false, tab_maintenance: false, tab_repair_request: false, tab_dapur: false, tab_security: true, tab_analytics: false, tab_master: false,
     act_siapkan_kamar: false, act_pasien_pulang: false, act_panggil_teknisi: false, act_info_dapur: false, act_approve_kamar: false
   },
   manajemen: {
-    tab_dashboard: true, tab_inspect: true, tab_repair: true, tab_dapur: true, tab_security: true, tab_analytics: true, tab_master: true,
+    tab_dashboard: true, tab_inspect: true, tab_repair: true, tab_maintenance: true, tab_repair_request: true, tab_dapur: true, tab_security: true, tab_analytics: true, tab_master: true,
     act_siapkan_kamar: true, act_pasien_pulang: true, act_panggil_teknisi: true, act_info_dapur: true, act_approve_kamar: true
   }
 };
@@ -2403,11 +2405,11 @@ function syncTeknisiFormVisibility(forceOpen = false) {
     return;
   }
 
-  if (isAnyApprovalRequired()) {
-    if (forceOpen || activeRepairReportId) teknisiFormOpen = true;
-    formCard.classList.toggle('hidden', !teknisiFormOpen);
-    emptyNotice?.classList.toggle('hidden', teknisiFormOpen);
-    btnCloseTech?.classList.toggle('hidden', !teknisiFormOpen);
+  if (isAnyApprovalRequired() && !activeRepairReportId && !forceOpen) {
+    teknisiFormOpen = true;
+    formCard.classList.remove('hidden');
+    emptyNotice?.classList.add('hidden');
+    btnCloseTech?.classList.add('hidden');
   } else {
     teknisiFormOpen = true;
     formCard.classList.remove('hidden');
@@ -2873,7 +2875,7 @@ function renderDashboard() {
           ` : ''}
         </div>`;
     } else if (hasActiveRequest) {
-      const activeBtns = [btnExtrabed, btnBatalkan, btnPulang, btnDapur, btnTeknisi].filter(Boolean);
+      const activeBtns = [btnExtrabed, btnBatalkan, btnPulang, btnTeknisi].filter(Boolean);
       actionArea = `
         <div class="pt-1.5 border-t border-slate-100 space-y-1.5">
           <p class="dash-action-caption ${busyCaption[2]}">
@@ -3377,6 +3379,13 @@ function handleInspectUnitChange() {
 // ==================== MODUL TEKNISI (ITEM CEKLIS TERPISAH PENUH) ====================
 function ensureRepairNavigationAndSection() {
   const navGrid = document.getElementById('bottom-nav-grid');
+  const analyticsBtn = navGrid ? Array.from(navGrid.querySelectorAll('.nav-btn')).find(b => b.dataset.tab === 'analytics') : null;
+  const insertNavBeforeAnalytics = (btn) => {
+    if (!navGrid) return;
+    if (analyticsBtn) navGrid.insertBefore(btn, analyticsBtn);
+    else navGrid.appendChild(btn);
+  };
+
   if (navGrid && !document.getElementById('nav-item-repair')) {
     const repairBtn = document.createElement('button');
     repairBtn.type = 'button';
@@ -3385,13 +3394,40 @@ function ensureRepairNavigationAndSection() {
     repairBtn.className = 'nav-btn flex flex-col items-center justify-center py-1.5 px-0.5 rounded-xl text-slate-500 transition relative';
     repairBtn.onclick = () => switchTab('repair');
     repairBtn.innerHTML = `
-      <i data-lucide="wrench" class="w-4 h-4 mb-0.5"></i>
-      <span class="text-[9px] font-extrabold leading-tight">Perbaikan</span>
+      <i data-lucide="clipboard-list" class="w-4 h-4 mb-0.5"></i>
+      <span class="text-[9px] font-extrabold leading-tight">Tugas Teknisi</span>
       <span id="repair-nav-badge" class="hidden absolute top-1 right-2 w-2 h-2 rounded-full bg-rose-500"></span>
     `;
-    const analyticsBtn = Array.from(navGrid.querySelectorAll('.nav-btn')).find(b => b.dataset.tab === 'analytics');
-    if (analyticsBtn) navGrid.insertBefore(repairBtn, analyticsBtn);
-    else navGrid.appendChild(repairBtn);
+    insertNavBeforeAnalytics(repairBtn);
+  }
+
+  if (navGrid && !document.getElementById('nav-item-maintenance')) {
+    const maintBtn = document.createElement('button');
+    maintBtn.type = 'button';
+    maintBtn.id = 'nav-item-maintenance';
+    maintBtn.dataset.tab = 'maintenance';
+    maintBtn.className = 'nav-btn hidden flex flex-col items-center justify-center py-1.5 px-0.5 rounded-xl text-slate-500 transition relative';
+    maintBtn.onclick = () => switchTab('maintenance');
+    maintBtn.innerHTML = `
+      <i data-lucide="shield-alert" class="w-4 h-4 mb-0.5"></i>
+      <span class="text-[9px] font-extrabold leading-tight">Maintenance</span>
+      <span id="maint-nav-badge" class="hidden absolute top-1 right-2 w-2 h-2 rounded-full bg-purple-600"></span>
+    `;
+    insertNavBeforeAnalytics(maintBtn);
+  }
+
+  if (navGrid && !document.getElementById('nav-item-repair-request')) {
+    const reqBtn = document.createElement('button');
+    reqBtn.type = 'button';
+    reqBtn.id = 'nav-item-repair-request';
+    reqBtn.dataset.tab = 'repair-request';
+    reqBtn.className = 'nav-btn hidden flex flex-col items-center justify-center py-1.5 px-0.5 rounded-xl text-slate-500 transition relative';
+    reqBtn.onclick = () => switchTab('repair-request');
+    reqBtn.innerHTML = `
+      <i data-lucide="wrench" class="w-4 h-4 mb-0.5"></i>
+      <span class="text-[9px] font-extrabold leading-tight">Form Perbaikan</span>
+    `;
+    insertNavBeforeAnalytics(reqBtn);
   }
 
   const inspectSection = document.getElementById('tab-inspect');
@@ -3403,7 +3439,7 @@ function ensureRepairNavigationAndSection() {
       <div id="teknisi-alert-banner" class="hidden rounded-2xl bg-purple-600 text-white p-3.5 shadow-lg flex items-center justify-between gap-3">
         <div class="space-y-0.5">
           <span class="text-[9.5px] font-extrabold uppercase tracking-wider bg-white/20 px-2 py-0.5 rounded-full">Tugas Teknisi Masuk</span>
-          <h3 id="teknisi-alert-title" class="text-xs sm:text-sm font-extrabold">Ada Panggilan Perbaikan Kamar</h3>
+          <h3 id="teknisi-alert-title" class="text-xs sm:text-sm font-extrabold">Ada Tugas Pengecekan Kamar Masuk</h3>
           <p class="text-[11px] text-purple-100">Klik tugas di daftar bawah untuk mengisi ceklis khusus teknisi &amp; dokumentasi.</p>
         </div>
         <i data-lucide="wrench" class="w-7 h-7 shrink-0 opacity-90"></i>
@@ -3581,6 +3617,24 @@ function ensureRepairNavigationAndSection() {
       </div>
     `;
     inspectSection.parentElement.insertBefore(repairSection, inspectSection.nextSibling);
+
+    // Pisahkan tab Maintenance & Form Permintaan Perbaikan agar tidak menumpuk
+    const maintSection = document.createElement('section');
+    maintSection.id = 'tab-maintenance';
+    maintSection.className = 'page-section hidden space-y-4';
+    const maintEl = document.getElementById('teknisi-maintenance-section');
+    if (maintEl) maintSection.appendChild(maintEl);
+    inspectSection.parentElement.insertBefore(maintSection, repairSection.nextSibling);
+
+    const reqSection = document.createElement('section');
+    reqSection.id = 'tab-repair-request';
+    reqSection.className = 'page-section hidden space-y-4';
+    const emptyNoticeEl = document.getElementById('teknisi-empty-manual-notice');
+    const formCardEl = document.getElementById('repair-form-card');
+    if (emptyNoticeEl) reqSection.appendChild(emptyNoticeEl);
+    if (formCardEl) reqSection.appendChild(formCardEl);
+    inspectSection.parentElement.insertBefore(reqSection, maintSection.nextSibling);
+
     document.getElementById('repair-inspection-form')?.addEventListener('submit', async (e) => {
       e.preventDefault();
       if (activeRepairReportId) {
@@ -3623,7 +3677,7 @@ function toggleRepairCheckItem(idx, checked) {
 function openRepairReportInForm(reportId) {
   const rep = getRepairReports().find(r => String(r.id) === String(reportId));
   if (!rep) return;
-  switchTab('repair');
+  switchTab('repair-request', false, true, true);
   teknisiFormOpen = true;
   activeRepairReportId = rep.id;
   syncTeknisiFormVisibility(true);
@@ -3785,6 +3839,8 @@ function renderRepairHistoryList() {
   const maintUnits = unitsData.filter(u => getEffectiveUnitStatus(u) === 'maintenance');
   const maintBadge = document.getElementById('maint-active-badge');
   if (maintBadge) maintBadge.textContent = `${maintUnits.length} Kamar`;
+  const maintNavBadge = document.getElementById('maint-nav-badge');
+  if (maintNavBadge) maintNavBadge.classList.toggle('hidden', maintUnits.length === 0);
   const maintListEl = document.getElementById('teknisi-maintenance-list');
   if (maintListEl) {
     maintListEl.innerHTML = maintUnits.length === 0
@@ -3814,12 +3870,14 @@ function renderRepairHistoryList() {
     ? '<div class="text-center py-6 text-xs text-slate-400 bg-white/80 rounded-2xl border border-slate-200">Tidak ada tugas perbaikan aktif.</div>'
     : activeRepairs.map(r => {
         const meta = parseNotesMetadata(r.notes);
+        const isCekKamarTech = String(r.notes || '').includes('[SIAPKAN_KAMAR_TECH]') || String(r.shift || '').includes('Siapkan Kamar');
         const detail = meta.cleanNotes.replace(REPAIR_RECORD_TAG, '').replace(/\[SIAPKAN_KAMAR_TECH\]/gi, '').trim();
+        const badgeTitle = isCekKamarTech ? 'Pengecekan Kamar' : 'Permintaan Perbaikan';
         return `
           <div class="glass-card rounded-2xl p-3.5 border border-purple-200 space-y-2">
             <div class="flex items-start justify-between gap-2">
               <div>
-                <h4 class="text-xs font-extrabold text-slate-900">${escapeHtml(r.unit_name)}</h4>
+                <div class="flex items-center gap-1.5"><span class="text-[9px] font-extrabold px-2 py-0.5 rounded bg-indigo-100 text-indigo-800">${badgeTitle}</span><h4 class="text-xs font-extrabold text-slate-900">${escapeHtml(r.unit_name)}</h4></div>
                 <p class="text-[11px] text-slate-500">Pelapor: <strong>${escapeHtml(r.inspector_name)}</strong></p>
                 <p class="text-xs text-slate-800 mt-1">${escapeHtml(detail)}</p>
               </div>
@@ -3856,6 +3914,8 @@ function configureNavigationByRole() {
     { id: 'nav-item-dashboard', perm: 'tab_dashboard' },
     { id: 'nav-item-inspect', perm: 'tab_inspect' },
     { id: 'nav-item-repair', perm: 'tab_repair' },
+    { id: 'nav-item-maintenance', perm: 'tab_maintenance' },
+    { id: 'nav-item-repair-request', perm: 'tab_repair_request' },
     { id: 'nav-item-dapur', perm: 'tab_dapur' },
     { id: 'nav-item-security', perm: 'tab_security' },
     { id: null, tab: 'analytics', perm: 'tab_analytics' },
@@ -3889,6 +3949,8 @@ function getDefaultTabForCurrentUser() {
   if (hasRolePermission('tab_dashboard')) return 'dashboard';
   if (hasRolePermission('tab_inspect')) return 'inspect';
   if (hasRolePermission('tab_repair')) return 'repair';
+  if (hasRolePermission('tab_maintenance')) return 'maintenance';
+  if (hasRolePermission('tab_repair_request')) return 'repair-request';
   if (hasRolePermission('tab_dapur')) return 'dapur';
   if (hasRolePermission('tab_security')) return 'security';
   if (hasRolePermission('tab_analytics')) return 'analytics';
@@ -3902,12 +3964,14 @@ async function switchTab(tabName, fromPopState = false, skipAutoPrefill = false,
     dashboard: 'tab_dashboard',
     inspect: 'tab_inspect',
     repair: 'tab_repair',
+    maintenance: 'tab_maintenance',
+    'repair-request': 'tab_repair_request',
     dapur: 'tab_dapur',
     security: 'tab_security',
     analytics: 'tab_analytics',
     master: 'tab_master'
   };
-  const canOpenForReview = (tabName === 'inspect' && allowReviewAccess && hasRolePermission('act_approve_kamar'));
+  const canOpenForReview = ((tabName === 'inspect' && allowReviewAccess && hasRolePermission('act_approve_kamar')) || (tabName === 'repair-request' && allowReviewAccess && hasRolePermission('tab_repair')));
   if (tabPermMap[tabName] && !hasRolePermission(tabPermMap[tabName]) && !canOpenForReview) {
     tabName = getDefaultTabForCurrentUser();
   }
@@ -3938,7 +4002,7 @@ async function switchTab(tabName, fromPopState = false, skipAutoPrefill = false,
     populateShiftDropdown();
     startTimer();
   }
-  if (tabName === 'repair') {
+  if (tabName === 'repair' || tabName === 'repair-request' || tabName === 'maintenance') {
     syncTeknisiFormVisibility(false);
     populateRepairFormDropdowns();
     renderTeknisiChecklist();
@@ -6086,6 +6150,10 @@ function renderNotificationDrawerList() {
     return;
   }
 
+  const isMgr = isManagerRole();
+  const clearAllBtn = document.getElementById('btn-clear-all-notifs');
+  if (clearAllBtn) clearAllBtn.classList.toggle('hidden', !isMgr);
+
   listEl.innerHTML = filtered.map(r => {
     const isRead = readNotifIds.has(String(r.id));
     const timeStr = r.created_at ? new Date(r.created_at).toLocaleString('id-ID', { day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit' }) : '';
@@ -6096,7 +6164,10 @@ function renderNotificationDrawerList() {
             ${!isRead ? '<span class="w-2 h-2 rounded-full bg-teal-600 shrink-0"></span>' : ''}
             <span class="text-xs font-extrabold text-slate-900 truncate">${escapeHtml(r.unit_name)}</span>
           </div>
-          <span class="text-[9.5px] font-bold text-slate-500 shrink-0">${escapeHtml(timeStr || r.shift)}</span>
+          <div class="flex items-center gap-1.5 shrink-0">
+            <span class="text-[9.5px] font-bold text-slate-500">${escapeHtml(timeStr || r.shift)}</span>
+            ${isMgr ? `<button type="button" onclick="event.stopPropagation(); deleteNotifItemManager('${escapeHtml(r.id)}')" title="Hapus Riwayat" class="px-1.5 py-0.5 rounded-lg bg-rose-100 hover:bg-rose-200 text-rose-700 text-[9.5px] font-extrabold">🗑️</button>` : ''}
+          </div>
         </div>
         <p class="text-[11px] text-slate-600">${escapeHtml(getSpokenTextForReport(r))}</p>
       </div>
@@ -6104,7 +6175,60 @@ function renderNotificationDrawerList() {
   }).join('');
 }
 
+async function deleteNotifItemManager(id) {
+  if (!isManagerRole() || !id) return;
+  if (!confirm('Hapus riwayat notifikasi ini secara permanen agar aplikasi tetap ringan?')) return;
+  const { error } = await db.from('room_inspections').delete().eq('id', id);
+  if (error) return alert('Gagal menghapus riwayat: ' + error.message);
+  await logAuditEvent('Hapus Riwayat Notifikasi', '-', `ID: ${id}`);
+  await loadAllData();
+  renderNotificationDrawerList();
+}
+
+async function clearAllNotifsManager() {
+  if (!isManagerRole()) return;
+  const todayYmd = getLocalYmdFromDate(new Date());
+  const targetIds = inspectionsData
+    .filter(r => {
+      if (!r || !r.id) return false;
+      if (activeNotifFilter === 'unread') return !readNotifIds.has(String(r.id));
+      if (activeNotifFilter === 'today') return r.created_at && getLocalYmd(r.created_at) === todayYmd;
+      return true;
+    })
+    .map(r => r.id);
+  if (targetIds.length === 0) return alert('Tidak ada riwayat notifikasi pada filter ini.');
+  if (!confirm(`Hapus permanen ${targetIds.length} riwayat notifikasi pada filter ini agar tidak membebani aplikasi?`)) return;
+  const { error } = await db.from('room_inspections').delete().in('id', targetIds);
+  if (error) return alert('Gagal membersihkan riwayat: ' + error.message);
+  await logAuditEvent('Bersihkan Riwayat Notifikasi', '-', `${targetIds.length} data dihapus`);
+  await loadAllData();
+  renderNotificationDrawerList();
+}
+
+function updateDrawerSoundToggleUI() {
+  const btn = document.getElementById('btn-toggle-sound-drawer');
+  if (!btn) return;
+  const isOn = getTtsEnabled() || getChimeEnabled();
+  if (isOn) {
+    btn.className = 'shrink-0 px-2.5 py-1 rounded-xl text-[10px] font-extrabold bg-emerald-100 text-emerald-800 border border-emerald-300';
+    btn.textContent = '🔊 Suara: ON';
+  } else {
+    btn.className = 'shrink-0 px-2.5 py-1 rounded-xl text-[10px] font-extrabold bg-rose-100 text-rose-700 border border-rose-300';
+    btn.textContent = '🔇 Suara: OFF';
+  }
+}
+
+function toggleSoundFromDrawer() {
+  const nextState = !(getTtsEnabled() || getChimeEnabled());
+  localStorage.setItem('ck_tts_enabled', nextState ? 'true' : 'false');
+  localStorage.setItem('ck_chime_enabled', nextState ? 'true' : 'false');
+  initNotificationSettingsUI();
+  updateDrawerSoundToggleUI();
+  if (nextState) unlockSpeechAudio(true);
+}
+
 function openNotificationDrawer() {
+  updateDrawerSoundToggleUI();
   unreadNotifCount = 0;
   document.getElementById('notif-unread-badge')?.classList.add('hidden');
   setNotifFilter(activeNotifFilter || 'today');
