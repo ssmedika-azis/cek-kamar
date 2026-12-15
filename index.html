@@ -1,1584 +1,520 @@
 <!DOCTYPE html>
-<html lang="id">
+<html lang="id" class="overflow-x-hidden">
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
-  <meta name="robots" content="noindex, nofollow" />
-  <meta http-equiv="X-Content-Type-Options" content="nosniff" />
-  <meta http-equiv="X-Frame-Options" content="DENY" />
-  <meta name="referrer" content="strict-origin-when-cross-origin" />
-  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline' https://cdn.tailwindcss.com https://cdn.jsdelivr.net https://unpkg.com https://cdnjs.cloudflare.com; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com data:; img-src 'self' data: blob: https://*.supabase.co; connect-src 'self' https://*.supabase.co wss://*.supabase.co; frame-src 'none'; object-src 'none'; base-uri 'self'; form-action 'self'; upgrade-insecure-requests;" />
-  <title>Cek Kesiapan Kamar — RS Khusus Bedah SS Medika</title>
-  <meta name="theme-color" content="#0d9488" />
-  <link rel="manifest" href="manifest.json" />
-  <link rel="icon" href="192x192.png" />
-  <link rel="apple-touch-icon" href="192x192.png" />
-  <meta name="mobile-web-app-capable" content="yes" />
+  <meta name="theme-color" content="#0f766e" />
   <meta name="apple-mobile-web-app-capable" content="yes" />
-  <meta name="apple-mobile-web-app-status-bar-style" content="default" />
-  <meta name="apple-mobile-web-app-title" content="Cek Kamar" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <title>Cek Kesiapan Kamar - RS Khusus Bedah SS Medika</title>
 
-  <script>
-    (function () {
-      try {
-        if (window.location.protocol === 'http:' && !['localhost', '127.0.0.1'].includes(window.location.hostname)) {
-          window.location.replace(window.location.href.replace(/^http:/i, 'https:'));
-          return;
-        }
-        var params = new URLSearchParams(window.location.search);
-        if (params.get('l') || params.get('laporan')) {
-          document.documentElement.classList.add('public-mode');
-        } else if (localStorage.getItem('ck_user') && localStorage.getItem('ck_session_token')) {
-          document.documentElement.classList.add('has-session');
-        }
-      } catch (e) {}
-    })();
-  </script>
+  <!-- Inline Web App Manifest agar PWA siap install tanpa file tambahan -->
+  <link rel="manifest" href='data:application/manifest+json,{"name":"Cek Kesiapan Kamar - RS Khusus Bedah SS Medika","short_name":"Kesiapan Kamar","start_url":"./index.html","display":"standalone","background_color":"#f8fafc","theme_color":"#0f766e","icons":[{"src":"data:image/svg+xml,%3Csvg xmlns=%27http://www.w3.org/2000/svg%27 viewBox=%270 0 128 128%27%3E%3Crect width=%27128%27 height=%27128%27 rx=%2724%27 fill=%27%230f766e%27/%3E%3Cpath d=%27M54 28h20v26h26v20H74v26H54V74H28V54h26z%27 fill=%27%23ffffff%27/%3E%3C/svg%3E","sizes":"128x128","type":"image/svg+xml"}]}' />
 
+  <!-- Tailwind CSS -->
   <script src="https://cdn.tailwindcss.com"></script>
+  <!-- Supabase JS v2 -->
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
-  <script src="https://unpkg.com/lucide@latest"></script>
-  <script src="https://unpkg.com/html5-qrcode@2.3.8/html5-qrcode.min.js"></script>
-  <script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
-  <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
-  <script src="https://cdnjs.cloudflare.com/ajax/libs/html2pdf.js/0.10.1/html2pdf.bundle.min.js"></script>
+  <!-- Chart.js -->
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
+  <!-- jsPDF & AutoTable untuk Ekspor Laporan PDF -->
+  <script src="https://cdn.jsdelivr.net/npm/jspdf@2.5.1/dist/jspdf.umd.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/jspdf-autotable@3.8.2/dist/jspdf.plugin.autotable.min.js"></script>
 
   <style>
-    @import url('https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap');
-    body { font-family: 'Plus Jakarta Sans', sans-serif; background-color: #f1f5f9; -webkit-tap-highlight-color: transparent; }
-    .glass-card { background: rgba(255, 255, 255, 0.96); backdrop-filter: blur(12px); border: 1px solid rgba(226, 232, 240, 0.9); }
-
-    .nav-btn {
-      position: relative;
-      transition: transform 0.22s cubic-bezier(0.34, 1.56, 0.64, 1), background-color 0.25s ease, color 0.25s ease, box-shadow 0.25s ease;
+    html, body {
+      max-width: 100%;
+      overflow-x: hidden;
+      -webkit-tap-highlight-color: transparent;
     }
-    .nav-btn:active { transform: scale(0.91); }
-    .nav-btn i, .nav-btn svg {
-      transition: transform 0.28s cubic-bezier(0.34, 1.56, 0.64, 1);
+    ::-webkit-scrollbar {
+      width: 6px;
+      height: 6px;
     }
-    .nav-btn-active {
-      color: #0f766e !important;
-      background-color: #ccfbf1;
-      font-weight: 800;
-      box-shadow: inset 0 0 0 1px #99f6e4, 0 4px 10px -2px rgba(13, 148, 136, 0.18);
-      transform: translateY(-2px);
-    }
-    .nav-btn-active i, .nav-btn-active svg {
-      color: #0d9488;
-      stroke-width: 2.5px;
-      transform: scale(1.14) translateY(-1px);
-    }
-
-    @keyframes tabFadeSlide {
-      from { opacity: 0; transform: translateY(8px); }
-      to { opacity: 1; transform: translateY(0); }
-    }
-    .page-animate { animation: tabFadeSlide 0.26s cubic-bezier(0.16, 1, 0.3, 1) forwards; }
-
-    @keyframes photoPopIn {
-      from { opacity: 0; transform: scale(0.92); }
-      to { opacity: 1; transform: scale(1); }
-    }
-    .photo-pop { animation: photoPopIn 0.3s cubic-bezier(0.34, 1.56, 0.64, 1) forwards; }
-
-    @keyframes gentleFloat {
-      0%, 100% { transform: translateY(0px); }
-      50% { transform: translateY(-4px); }
-    }
-    .icon-float { animation: gentleFloat 2.4s ease-in-out infinite; }
-
-    html.has-session #login-screen { display: none !important; }
-    html.has-session #main-app { display: block !important; }
-    html.public-mode #login-screen,
-    html.public-mode #main-app { display: none !important; }
-    html.public-mode #public-report-screen { display: block !important; }
-
-    @keyframes slideDownBanner {
-      from { opacity: 0; transform: translate(-50%, -24px); }
-      to { opacity: 1; transform: translate(-50%, 0); }
-    }
-    .banner-slide-in { animation: slideDownBanner 0.35s cubic-bezier(0.16, 1, 0.3, 1) forwards; }
-    @keyframes bellShake {
-      0%, 100% { transform: rotate(0deg); }
-      20% { transform: rotate(16deg); }
-      40% { transform: rotate(-14deg); }
-      60% { transform: rotate(10deg); }
-      80% { transform: rotate(-8deg); }
-    }
-    .bell-animate { animation: bellShake 0.7s ease-in-out; }
-
-    @keyframes cardRise {
-      from { opacity: 0; transform: translateY(14px) scale(0.985); }
-      to { opacity: 1; transform: translateY(0) scale(1); }
-    }
-    .card-rise { animation: cardRise 0.38s cubic-bezier(0.16, 1, 0.3, 1) both; }
-
-    @keyframes pulseWarm {
-      0%, 100% { box-shadow: 0 0 0 0 rgba(245, 158, 11, 0.45); }
-      50% { box-shadow: 0 0 0 8px rgba(245, 158, 11, 0); }
-    }
-    .pulse-warm { animation: pulseWarm 1.8s ease-in-out infinite; }
-
-    @keyframes shimmerSlide {
-      0% { background-position: 0% 50%; }
-      50% { background-position: 100% 50%; }
-      100% { background-position: 0% 50%; }
-    }
-    .banner-gradient {
-      background: linear-gradient(120deg, #f97316, #f59e0b, #fb7185, #f97316);
-      background-size: 240% 240%;
-      animation: shimmerSlide 6s ease infinite;
-    }
-
-    .nurse-btn, .action-btn {
-      transition: transform 0.18s cubic-bezier(0.34, 1.56, 0.64, 1), box-shadow 0.22s ease, filter 0.2s ease, background-color 0.2s ease;
-    }
-    .nurse-btn:not(:disabled):hover, .action-btn:not(:disabled):hover {
-      transform: translateY(-2px);
-      filter: brightness(1.05);
-    }
-    .nurse-btn:disabled, .action-btn:disabled {
-      filter: grayscale(0.6) opacity(0.55);
-      cursor: not-allowed;
-      box-shadow: none !important;
-    }
-
-    .nav-btn:not(.nav-btn-active):hover { background-color: #f0fdfa; transform: translateY(-1px); }
-
-    /* ===== Navigasi bawah mobile yang ringkas (semua fungsi tetap ada) ===== */
-    #bottom-nav-bar { padding-bottom: calc(0.32rem + env(safe-area-inset-bottom, 0px)); }
-    #bottom-nav-grid .nav-btn { padding: 0.42rem 0.2rem; border-radius: 0.85rem; gap: 1px; }
-    #bottom-nav-grid .nav-btn span { font-size: 9px; letter-spacing: -0.01em; line-height: 1.15; }
-    #bottom-nav-grid .nav-btn i, #bottom-nav-grid .nav-btn svg { width: 15px; height: 15px; margin-bottom: 1px; }
-    body.nav-rows-2 { padding-bottom: 7.6rem !important; }
-    @media (min-width: 640px) { body.nav-rows-2 { padding-bottom: 6.2rem !important; } }
-
-    /* ===== Judul grup di menu Pengaturan Manajemen ===== */
-    .settings-section-title {
-      display: flex; align-items: center; gap: 0.45rem;
-      font-size: 10px; font-weight: 800; text-transform: uppercase; letter-spacing: 0.07em;
-      color: #475569; padding: 0 0.25rem;
-    }
-    .settings-section-title i, .settings-section-title svg { width: 13px; height: 13px; color: #0d9488; }
-    .settings-section-title::after { content: ''; flex: 1; height: 1px; background: #e2e8f0; }
-
-    /* ===== Caption status pada tombol aksi kamar (dasbor) ===== */
-    .dash-action-caption { display: flex; align-items: center; gap: 0.35rem; font-size: 9.5px; font-weight: 800; padding: 0 0.1rem; }
-    #tab-master, #tab-master * { box-sizing: border-box; }
-    #tab-master, #tab-master > div, #tab-master .glass-card, #tab-master form, #tab-master .grid, #tab-master .space-y-2\.5, #tab-master .space-y-3 {
-      width: 100%; min-width: 0; max-width: 100%; overflow-x: hidden;
-    }
-    #tab-master select, #tab-master input[type="text"], #tab-master input[type="password"] {
-      width: 100%; min-width: 0; max-width: 100%; text-overflow: ellipsis;
-    }
-    #master-item-list, #master-unit-list, #master-user-list, #master-shift-list, #master-tech-item-list, #master-damage-cat-list, #master-fix-cat-list {
-      width: 100%; max-width: 100%; min-width: 0; overflow-x: hidden;
-    }
-    .master-list-row {
-      display: flex; flex-direction: column; gap: 0.4rem;
-      width: 100%; min-width: 0; max-width: 100%; overflow: hidden;
-      padding: 0.65rem 0.75rem; border-radius: 0.9rem;
-      background: #f8fafc; border: 1px solid #e2e8f0;
-    }
-    .master-list-row > div:first-child, .master-list-row > span:first-child {
-      display: block; width: 100%; min-width: 0; max-width: 100%;
-      overflow-wrap: anywhere; word-break: break-word;
-    }
-    .master-list-row > div:last-child, .master-list-row > button {
-      display: flex; justify-content: flex-end; align-items: center;
-      flex-wrap: wrap; gap: 0.4rem; width: 100%; min-width: 0; max-width: 100%;
-    }
-    .master-list-row p, .master-list-row span { min-width: 0; overflow-wrap: anywhere; word-break: break-word; }
-    .master-list-row .master-list-chip {
-      display: inline-flex; align-items: center; margin-top: 0.25rem;
-      max-width: 100%; white-space: normal; text-align: left; line-height: 1.3;
-    }
-    .master-list-chip { display: inline-flex; align-items: center; font-size: 9px; font-weight: 800; padding: 2px 8px; border-radius: 9999px; }
-    #form-add-item input, #form-add-item select, #form-add-tech-item input, #form-add-shift input, #form-add-unit input, #form-add-user input, #form-add-user select, #form-add-damage-cat input, #form-add-fix-cat input {
-      width: 100%; max-width: 100%; min-width: 0;
-    }
-    .filter-chip-row { display: flex; flex-wrap: wrap; gap: 0.35rem; }
-
-    @keyframes badgePulse {
-      0%, 100% { transform: scale(1); }
-      50% { transform: scale(1.06); }
-    }
-    .badge-pulse { animation: badgePulse 1.6s ease-in-out infinite; }
-    .empty-float { animation: gentleFloat 2.6s ease-in-out infinite; }
-
-    @keyframes softFadeIn { from { opacity: 0; } to { opacity: 1; } }
-    .soft-fade-in { animation: softFadeIn 0.3s ease both; }
-
-    .subtab-btn {
-      position: relative;
-      padding: 0.55rem 0.6rem;
-      border-radius: 0.75rem;
-      font-size: 10.5px;
-      font-weight: 800;
-      color: #64748b;
-      transition: all 0.2s cubic-bezier(0.34, 1.56, 0.64, 1);
-      display: flex;
-      flex-direction: column;
-      align-items: center;
-      gap: 1px;
-      line-height: 1.25;
-    }
-    .subtab-btn:active { transform: scale(0.96); }
-    .subtab-btn .subtab-count {
-      font-size: 9px;
-      font-weight: 800;
-      padding: 1px 7px;
+    ::-webkit-scrollbar-thumb {
+      background: #cbd5e1;
       border-radius: 9999px;
-      background: #e2e8f0;
-      color: #334155;
-      margin-top: 2px;
     }
-    .subtab-btn-active {
-      background: #ffffff;
-      color: #0f766e;
-      box-shadow: 0 2px 8px rgba(15, 23, 42, 0.08);
+    details > summary {
+      list-style: none;
     }
-    .subtab-btn-active .subtab-count {
-      background: #ccfbf1;
-      color: #0f766e;
-    }
-
-    .task-action-btn {
-      display: inline-flex;
-      align-items: center;
-      gap: 0.35rem;
-      padding: 0.48rem 0.75rem;
-      border-radius: 0.75rem;
-      font-size: 11px;
-      font-weight: 800;
-      transition: transform 0.16s ease, filter 0.16s ease;
-    }
-    .task-action-btn:active { transform: scale(0.95); }
-
-    .cleaning-mode-chip {
-      display: inline-flex;
-      align-items: center;
-      font-size: 9.5px;
-      font-weight: 800;
-      padding: 2px 8px;
-      border-radius: 9999px;
-      border-width: 1px;
+    details > summary::-webkit-details-marker {
+      display: none;
     }
   </style>
 </head>
-<body class="text-slate-800 antialiased pb-24">
+<body class="bg-slate-50 text-slate-800 antialiased min-h-screen flex flex-col">
 
-  <!-- ==================== LOGIN SCREEN (TEMA TEAL SERASI APLIKASI) ==================== -->
-  <div id="login-screen" class="min-h-screen flex items-center justify-center p-4 relative overflow-hidden">
-    <div class="pointer-events-none absolute -top-24 -left-24 w-80 h-80 rounded-full bg-teal-200/50 blur-3xl"></div>
-    <div class="pointer-events-none absolute -bottom-28 -right-20 w-96 h-96 rounded-full bg-emerald-200/50 blur-3xl"></div>
-    <div class="pointer-events-none absolute top-1/3 right-10 w-40 h-40 rounded-full bg-cyan-100/60 blur-2xl"></div>
+  <!-- Toast Container -->
+  <div id="toast-container" class="fixed bottom-4 right-4 left-4 sm:left-auto sm:w-96 z-50 flex flex-col gap-2 pointer-events-none"></div>
 
-    <div class="relative w-full max-w-sm space-y-4">
-      <!-- Brand -->
-      <div class="text-center space-y-2.5">
-        <img src="192x192.png" alt="Logo Cek Kamar" class="w-[4.5rem] h-[4.5rem] mx-auto rounded-[1.4rem] shadow-xl shadow-teal-600/25 ring-4 ring-white/80" />
-        <div>
-          <span class="inline-flex items-center gap-1 text-[9.5px] font-extrabold uppercase tracking-widest text-teal-700 bg-white/80 border border-teal-100 px-2.5 py-1 rounded-full">
-            <i data-lucide="hospital" class="w-3 h-3"></i> RS Khusus Bedah SS Medika
+  <!-- =========================================================
+       1. HALAMAN LOGIN (SUPABASE AUTH @ssmedika.local)
+  ========================================================== -->
+  <section id="login-section" class="flex-1 flex items-center justify-center p-4 bg-gradient-to-br from-teal-900 via-teal-800 to-slate-900">
+    <div class="w-full max-w-md bg-white rounded-2xl shadow-2xl overflow-hidden border border-teal-100">
+      <div class="bg-teal-700 px-6 py-6 text-white text-center relative">
+        <div class="w-14 h-14 mx-auto mb-3 rounded-2xl bg-white/15 backdrop-blur flex items-center justify-center border border-white/25">
+          <svg class="w-8 h-8 text-white" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M12 4v16m8-8H4" />
+          </svg>
+        </div>
+        <h1 class="text-lg sm:text-xl font-bold tracking-tight">RS Khusus Bedah SS Medika</h1>
+        <p class="text-teal-100 text-xs sm:text-sm mt-1">Sistem Monitoring & Validasi Kesiapan Kamar</p>
+      </div>
+
+      <form id="login-form" class="p-6 space-y-4">
+        <div id="supabase-status-bar" class="flex items-center justify-between text-xs px-3 py-2 rounded-lg bg-slate-100 text-slate-600">
+          <span id="supabase-conn-label" class="flex items-center gap-1.5 font-medium">
+            <span class="w-2 h-2 rounded-full bg-amber-500"></span> Memeriksa koneksi database...
           </span>
-          <h1 class="mt-1.5 text-xl font-extrabold text-slate-900 tracking-tight">Cek Kesiapan Kamar</h1>
-          <p class="text-[11px] text-slate-500 font-semibold">Koordinasi Rawat Inap · Kebersihan · Teknisi · Gizi · Security</p>
-        </div>
-      </div>
-
-      <div class="bg-white/95 backdrop-blur rounded-3xl p-6 shadow-xl shadow-teal-900/10 border border-teal-100 space-y-4">
-        <form id="login-form" class="space-y-3.5" autocomplete="off">
-          <div>
-            <label class="block text-[11px] font-extrabold text-slate-700 mb-1">Username Akun</label>
-            <div class="relative">
-              <i data-lucide="user" class="w-3.5 h-3.5 absolute left-3 top-1/2 -translate-y-1/2 text-slate-400 pointer-events-none"></i>
-              <input type="text" id="login-username" required maxlength="40" placeholder="Masukkan username..." class="w-full pl-9 pr-3 py-2.5 rounded-xl bg-slate-50 border border-slate-200 text-xs font-bold text-slate-900 outline-none focus:border-teal-500 focus:bg-white transition" />
-            </div>
-          </div>
-          <div>
-            <label class="block text-[11px] font-extrabold text-slate-700 mb-1">Kata Sandi</label>
-            <div class="relative">
-              <i data-lucide="lock-keyhole" class="w-3.5 h-3.5 absolute left-3 top-1/2 -translate-y-1/2 text-slate-400 pointer-events-none"></i>
-              <input type="password" id="login-password" required maxlength="64" placeholder="••••••••" class="w-full pl-9 pr-3 py-2.5 rounded-xl bg-slate-50 border border-slate-200 text-xs font-bold text-slate-900 outline-none focus:border-teal-500 focus:bg-white transition" />
-            </div>
-          </div>
-          <div id="login-error" class="hidden rounded-xl bg-rose-50 border border-rose-200 p-2.5 text-[11px] font-bold text-rose-700"></div>
-          <button type="submit" id="btn-login" class="w-full py-3 bg-gradient-to-r from-teal-600 to-emerald-600 hover:from-teal-700 hover:to-emerald-700 active:scale-[0.99] text-white font-extrabold rounded-xl text-xs shadow-lg shadow-teal-600/30 transition flex items-center justify-center gap-2">
-            <i data-lucide="log-in" class="w-4 h-4"></i> Masuk ke Dasbor
+          <button type="button" id="btn-open-config" class="text-teal-700 font-semibold hover:underline">
+            Atur URL/Key
           </button>
-        </form>
-
-        <div class="pt-3 border-t border-slate-100 space-y-2">
-          <button type="button" id="btn-install-login" onclick="triggerPwaInstall()" class="w-full py-2.5 border border-teal-200 bg-teal-50/70 hover:bg-teal-50 text-teal-700 rounded-xl text-[11px] font-extrabold flex items-center justify-center gap-1.5 transition">
-            <i data-lucide="download" class="w-3.5 h-3.5"></i> Install ke Layar Utama (PWA)
-          </button>
-          <p class="flex items-center justify-center gap-1.5 text-[10px] text-slate-400 font-semibold">
-            <i data-lucide="shield-check" class="w-3.5 h-3.5 text-emerald-600"></i>
-            Enkripsi TLS · Token sesi per shift · Kata sandi tidak disimpan di perangkat
-          </p>
         </div>
-      </div>
-    </div>
-  </div>
 
-  <!-- ==================== PUBLIC REPORT SCREEN ==================== -->
-  <div id="public-report-screen" class="hidden min-h-screen bg-slate-100 p-4 max-w-xl mx-auto space-y-4">
-    <div class="flex items-center justify-between bg-white rounded-2xl p-3 shadow-sm border border-slate-200">
-      <button type="button" onclick="exitPublicReportMode()" class="px-3 py-1.5 bg-slate-100 hover:bg-slate-200 rounded-xl text-xs font-extrabold text-slate-700 flex items-center gap-1">
-        <i data-lucide="arrow-left" class="w-3.5 h-3.5"></i> Kembali
-      </button>
-      <div class="flex items-center gap-1.5">
-        <button type="button" onclick="sharePublicReportWa()" class="px-3 py-1.5 bg-teal-600 text-white rounded-xl text-xs font-extrabold flex items-center gap-1">
-          <i data-lucide="send" class="w-3.5 h-3.5"></i> WA
-        </button>
-        <button type="button" id="btn-public-pdf" onclick="downloadPublicReportPdf()" class="px-3 py-1.5 bg-rose-600 text-white rounded-xl text-xs font-extrabold flex items-center gap-1">
-          <i data-lucide="download" class="w-3.5 h-3.5"></i> PDF
-        </button>
-      </div>
-    </div>
-    <div id="public-report-container">
-      <div class="bg-white rounded-3xl p-8 text-center text-xs text-slate-400">Memuat detail laporan...</div>
-    </div>
-  </div>
+        <div id="login-error" class="hidden p-3 rounded-xl bg-rose-50 border border-rose-200 text-rose-700 text-xs font-medium"></div>
 
-  <!-- ==================== MAIN APP ==================== -->
-  <div id="main-app" class="hidden max-w-2xl mx-auto">
+        <div>
+          <label for="login-username" class="block text-xs font-semibold text-slate-700 uppercase tracking-wider mb-1.5">Username Petugas</label>
+          <input id="login-username" type="text" required autocomplete="username" placeholder="Masukkan username Anda"
+            class="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-sm focus:outline-none focus:ring-2 focus:ring-teal-600 focus:border-teal-600" />
+          <p class="text-[11px] text-slate-400 mt-1">Terhubung langsung ke akun Supabase Auth (@ssmedika.local)</p>
+        </div>
 
-    <!-- LIVE TOAST BANNER -->
-    <div id="live-toast-banner" onclick="openLatestNotifFromBanner()" class="hidden fixed top-3 left-1/2 -translate-x-1/2 z-50 w-[94%] max-w-md bg-slate-900/95 text-white rounded-2xl p-3.5 shadow-2xl border border-teal-500/40 cursor-pointer">
-      <div class="flex items-start justify-between gap-2">
-        <div class="space-y-0.5 min-w-0">
-          <div class="flex items-center gap-1.5">
-            <span class="w-2 h-2 rounded-full bg-teal-400 animate-ping"></span>
-            <span id="toast-banner-badge" class="text-[9.5px] font-extrabold uppercase tracking-wider text-teal-300">Notifikasi Baru</span>
+        <div>
+          <label for="login-password" class="block text-xs font-semibold text-slate-700 uppercase tracking-wider mb-1.5">Kata Sandi</label>
+          <div class="relative">
+            <input id="login-password" type="password" required autocomplete="current-password" placeholder="Masukkan kata sandi"
+              class="w-full px-3.5 py-2.5 pr-11 rounded-xl border border-slate-300 text-sm focus:outline-none focus:ring-2 focus:ring-teal-600 focus:border-teal-600" />
+            <button type="button" id="btn-toggle-pwd" aria-label="Tampilkan sandi"
+              class="absolute inset-y-0 right-0 px-3 flex items-center text-slate-400 hover:text-slate-600">
+              <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                <path stroke-linecap="round" stroke-linejoin="round" d="M15 12a3 3 0 11-6 0 3 3 0 016 0z" />
+                <path stroke-linecap="round" stroke-linejoin="round" d="M2.458 12C3.732 7.943 7.523 5 12 5c4.478 0 8.268 2.943 9.542 7-1.274 4.057-5.064 7-9.542 7-4.477 0-8.268-2.943-9.542-7z" />
+              </svg>
+            </button>
           </div>
-          <h4 id="toast-banner-title" class="text-xs font-extrabold truncate">Kamar</h4>
-          <p id="toast-banner-body" class="text-[11px] text-slate-300 line-clamp-2">Ketuk untuk membuka</p>
         </div>
-        <div class="flex flex-col items-end gap-1 shrink-0">
-          <span id="toast-banner-time" class="text-[9.5px] text-slate-400">Baru saja</span>
-          <button type="button" onclick="event.stopPropagation(); hideToastBanner();" class="text-[10px] text-slate-400 hover:text-white px-1.5 py-0.5 rounded bg-white/10">Tutup</button>
+
+        <div>
+          <label for="login-shift" class="block text-xs font-semibold text-slate-700 uppercase tracking-wider mb-1.5">Shift Dinas</label>
+          <select id="login-shift"
+            class="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-sm bg-white focus:outline-none focus:ring-2 focus:ring-teal-600 focus:border-teal-600">
+            <option value="Shift Pagi (07:00 - 14:00)">Shift Pagi (07:00 - 14:00)</option>
+            <option value="Shift Siang (14:00 - 21:00)">Shift Siang (14:00 - 21:00)</option>
+            <option value="Shift Malam (21:00 - 07:00)">Shift Malam (21:00 - 07:00)</option>
+          </select>
         </div>
+
+        <button type="submit" id="btn-login"
+          class="w-full py-3 px-4 rounded-xl bg-teal-700 hover:bg-teal-800 active:scale-[0.99] text-white font-semibold text-sm shadow-md transition flex items-center justify-center gap-2">
+          <span>Masuk ke Sistem</span>
+        </button>
+      </form>
+
+      <div class="px-6 py-3 bg-slate-50 border-t border-slate-100 text-center text-[11px] text-slate-500">
+        Jl. Salemba I No. 11, Jakarta Pusat &bull; Autentikasi Supabase Auth + RLS
       </div>
     </div>
+  </section>
 
-    <!-- TOP HEADER -->
-    <header class="sticky top-0 z-30 bg-white/95 backdrop-blur-md border-b border-slate-200/80 px-3.5 py-2.5">
-      <div class="flex items-center justify-between gap-2">
+  <!-- =========================================================
+       2. APLIKASI UTAMA (SETELAH LOGIN)
+  ========================================================== -->
+  <div id="app-section" class="hidden flex-1 flex flex-col">
+
+    <!-- Top Header -->
+    <header class="sticky top-0 z-30 bg-teal-800 text-white shadow-md">
+      <div class="max-w-7xl mx-auto px-3 sm:px-6 py-3 flex flex-wrap items-center justify-between gap-2">
         <div class="flex items-center gap-2.5 min-w-0">
-          <div class="w-9 h-9 rounded-xl bg-gradient-to-br from-teal-600 to-emerald-600 text-white flex items-center justify-center shrink-0 shadow-sm">
-            <i data-lucide="hospital" class="w-5 h-5"></i>
+          <div class="w-9 h-9 rounded-xl bg-white/15 flex items-center justify-center shrink-0">
+            <svg class="w-5 h-5 text-white" fill="none" stroke="currentColor" stroke-width="2.4" viewBox="0 0 24 24">
+              <path stroke-linecap="round" stroke-linejoin="round" d="M12 4v16m8-8H4" />
+            </svg>
           </div>
           <div class="min-w-0">
-            <div class="flex items-center gap-1.5">
-              <h1 class="text-xs sm:text-sm font-extrabold text-slate-900 truncate">Cek Kesiapan Kamar</h1>
-              <span id="user-role-badge" class="shrink-0 text-[7.5px] font-extrabold uppercase px-1 py-0.5 rounded bg-teal-100 text-teal-700">ROLE</span>
-            </div>
-            <div class="flex items-center gap-1.5">
-              <p id="user-greeting" class="text-[11px] text-slate-500 font-semibold truncate">Halo, Petugas</p>
-              <span id="network-status" class="flex items-center gap-1 px-1.5 py-0.5 rounded-full text-[9px] font-bold bg-emerald-50 text-emerald-700 border border-emerald-200 whitespace-nowrap">
-                <span class="w-1.5 h-1.5 rounded-full bg-emerald-500"></span> Online
+            <div class="flex items-center gap-2">
+              <h1 class="font-bold text-sm sm:text-base truncate">Cek Kesiapan Kamar</h1>
+              <span id="realtime-badge" class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-semibold bg-emerald-500/20 text-emerald-200 border border-emerald-400/30">
+                <span class="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse"></span> Live
               </span>
             </div>
+            <p class="text-[11px] text-teal-100 truncate">RS Khusus Bedah SS Medika</p>
           </div>
         </div>
 
-        <div class="flex items-center gap-1 shrink-0">
-          <button type="button" onclick="openModalWithHistory('modal-about')" title="Tentang Aplikasi" class="p-2 rounded-xl bg-slate-100 hover:bg-teal-50 text-slate-700 hover:text-teal-700 transition">
-            <i data-lucide="info" class="w-4 h-4"></i>
+        <!-- Toolbar Kanan -->
+        <div class="flex items-center gap-1.5 sm:gap-2">
+          <button type="button" id="btn-toggle-tts" title="Aktifkan/Matikan Suara Notifikasi Bahasa Indonesia"
+            class="px-2.5 py-1.5 rounded-lg bg-white/10 hover:bg-white/20 text-xs font-medium flex items-center gap-1.5 transition">
+            <span id="tts-icon">🔊</span>
+            <span id="tts-label" class="hidden sm:inline">Suara Aktif</span>
           </button>
-          <button type="button" onclick="openNotificationDrawer()" title="Notifikasi" class="relative p-2 rounded-xl bg-slate-100 hover:bg-teal-50 text-slate-700 transition">
-            <i id="notif-bell-icon" data-lucide="bell" class="w-4 h-4"></i>
-            <span id="notif-unread-badge" class="hidden absolute -top-1 -right-1 min-w-[16px] h-4 px-1 rounded-full bg-rose-600 text-white text-[9px] font-extrabold flex items-center justify-center">1</span>
-            <span id="notif-perm-dot" class="absolute bottom-0.5 right-0.5 w-2 h-2 rounded-full bg-amber-400 ring-1 ring-white"></span>
+
+          <button type="button" id="btn-test-tts" title="Tes Suara Pengumuman"
+            class="px-2.5 py-1.5 rounded-lg bg-white/10 hover:bg-white/20 text-xs font-medium transition">
+            Tes
           </button>
-          <button type="button" onclick="forceRefreshApp()" title="Segarkan Aplikasi" class="p-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-600 transition">
-            <i data-lucide="refresh-cw" class="w-4 h-4"></i>
+
+          <button type="button" id="btn-refresh" title="Muat Ulang Data"
+            class="p-1.5 rounded-lg bg-white/10 hover:bg-white/20 transition">
+            <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+              <path stroke-linecap="round" stroke-linejoin="round" d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15" />
+            </svg>
           </button>
-          <button type="button" onclick="logout()" title="Keluar" class="p-2 rounded-xl bg-rose-50 hover:bg-rose-100 text-rose-600 transition">
-            <i data-lucide="log-out" class="w-4 h-4"></i>
+
+          <button type="button" id="btn-logout"
+            class="px-2.5 py-1.5 rounded-lg bg-rose-600 hover:bg-rose-700 text-xs font-semibold transition">
+            Keluar
           </button>
         </div>
       </div>
 
-      <div id="notif-permission-bar" class="hidden mt-2 rounded-xl bg-amber-50 border border-amber-200 px-3 py-2 flex items-center justify-between gap-2">
-        <p class="text-[10.5px] font-bold text-amber-900">Aktifkan notifikasi HP agar peringatan tugas berbunyi sesuai role Anda.</p>
-        <button type="button" onclick="requestNativeNotificationPermission()" class="shrink-0 px-2.5 py-1 bg-amber-600 text-white rounded-lg text-[10px] font-extrabold">Aktifkan</button>
+      <!-- Sub-bar Identitas Petugas Aktif -->
+      <div class="bg-teal-900/80 border-t border-teal-700/70">
+        <div class="max-w-7xl mx-auto px-3 sm:px-6 py-2 flex flex-wrap items-center justify-between gap-2 text-xs">
+          <div class="flex items-center gap-2 flex-wrap">
+            <span class="text-teal-200">Petugas:</span>
+            <span id="user-fullname" class="font-bold text-white">-</span>
+            <span id="user-role-badge" class="px-2 py-0.5 rounded-md bg-teal-600 text-white font-semibold text-[11px]">-</span>
+          </div>
+          <div id="user-shift-label" class="text-teal-200 text-[11px]">-</div>
+        </div>
       </div>
     </header>
 
-    <!-- ==================== PAGE CONTENT ==================== -->
-    <main class="p-3.5 sm:p-4 space-y-4">
+    <!-- Main Container -->
+    <main class="flex-1 max-w-7xl w-full mx-auto px-3 sm:px-6 py-4 space-y-4">
 
-      <!-- 1. TAB DASHBOARD -->
-      <section id="tab-dashboard" class="page-section space-y-4">
-        <div id="nurse-disabled-notice" class="hidden rounded-2xl bg-slate-100 border border-slate-300 p-4 text-center space-y-1">
-          <p class="text-xs font-extrabold text-slate-800">Mode Approval Perawat Sedang Dinonaktifkan (OFF)</p>
-          <p class="text-[11px] text-slate-500">Manajemen sedang menonaktifkan sakelar Approval Perawat. Petugas &amp; Teknisi mengerjakan ceklis secara mandiri.</p>
+      <!-- KPI Summary Cards -->
+      <div class="grid grid-cols-2 sm:grid-cols-5 gap-2.5 sm:gap-3">
+        <div class="bg-white p-3 rounded-xl border border-slate-200 shadow-sm">
+          <p class="text-[11px] font-semibold text-slate-500 uppercase">Total Kamar</p>
+          <p id="stat-total" class="text-2xl font-extrabold text-slate-800 mt-0.5">0</p>
         </div>
-
-        <div id="management-approval-alert" class="hidden rounded-2xl bg-indigo-600 text-white p-3.5 shadow-lg flex items-center justify-between gap-3">
-          <div class="space-y-0.5">
-            <span class="text-[9px] font-extrabold uppercase bg-white/20 px-2 py-0.5 rounded-full">Menunggu Approval</span>
-            <h3 id="approval-alert-title" class="text-xs sm:text-sm font-extrabold">Ada Kamar Menunggu Konfirmasi</h3>
-          </div>
-          <button type="button" onclick="openFirstPendingApproval()" class="shrink-0 px-3 py-2 bg-white text-indigo-900 font-extrabold rounded-xl text-[11px] shadow-sm">Tinjau Sekarang</button>
+        <div class="bg-emerald-50 p-3 rounded-xl border border-emerald-200 shadow-sm">
+          <p class="text-[11px] font-semibold text-emerald-700 uppercase">Siap Pakai</p>
+          <p id="stat-ready" class="text-2xl font-extrabold text-emerald-700 mt-0.5">0</p>
         </div>
-
-        <div id="nurse-pending-approval-box" class="hidden"></div>
-
-        <!-- RINGKASAN STATUS KAMAR -->
-        <div class="grid grid-cols-3 gap-2.5">
-          <div class="glass-card rounded-2xl p-3 text-center border-emerald-200">
-            <span class="text-[10px] font-extrabold text-emerald-700 uppercase block">Siap Pakai</span>
-            <span id="stat-siap" class="text-xl font-extrabold text-emerald-600">0</span>
-          </div>
-          <div class="glass-card rounded-2xl p-3 text-center border-amber-200">
-            <span class="text-[10px] font-extrabold text-amber-700 uppercase block">Kosong / Proses</span>
-            <span id="stat-kotor" class="text-xl font-extrabold text-amber-600">0</span>
-          </div>
-          <div class="glass-card rounded-2xl p-3 text-center border-purple-200">
-            <span class="text-[10px] font-extrabold text-purple-700 uppercase block">Maintenance</span>
-            <span id="stat-maint" class="text-xl font-extrabold text-purple-600">0</span>
-          </div>
+        <div class="bg-amber-50 p-3 rounded-xl border border-amber-200 shadow-sm">
+          <p class="text-[11px] font-semibold text-amber-700 uppercase">Dalam Proses</p>
+          <p id="stat-progress" class="text-2xl font-extrabold text-amber-700 mt-0.5">0</p>
         </div>
-
-        <div class="flex items-center justify-between px-1">
-          <h2 class="text-xs font-extrabold text-slate-800 uppercase tracking-wide">Daftar Unit Kamar Rawat Inap</h2>
-          <button type="button" onclick="openQrScanner()" class="px-3 py-1.5 bg-teal-600 hover:bg-teal-700 text-white rounded-xl text-[11px] font-extrabold flex items-center gap-1 shadow-sm">
-            <i data-lucide="qr-code" class="w-3.5 h-3.5"></i> Scan QR
-          </button>
+        <div class="bg-indigo-50 p-3 rounded-xl border border-indigo-200 shadow-sm">
+          <p class="text-[11px] font-semibold text-indigo-700 uppercase">Tunggu Approval</p>
+          <p id="stat-approval" class="text-2xl font-extrabold text-indigo-700 mt-0.5">0</p>
         </div>
-
-        <div id="dashboard-unit-grid" class="grid grid-cols-1 sm:grid-cols-2 gap-3"></div>
-      </section>
-
-      <!-- 2. TAB CEK KAMAR (PETUGAS KEBERSIHAN & APPROVAL FORM) -->
-      <section id="tab-inspect" class="page-section hidden space-y-4">
-        <div id="officer-revision-alert-box" class="hidden"></div>
-
-        <!-- BOARD DAFTAR TUGAS MASUK PETUGAS KEBERSIHAN -->
-        <div id="officer-task-board" class="hidden space-y-3">
-          <div class="flex items-center justify-between px-1">
-            <div>
-              <h2 class="text-xs font-extrabold text-slate-900 uppercase tracking-wide">Daftar Tugas Kebersihan Kamar</h2>
-              <p id="officer-board-summary" class="text-[10.5px] text-slate-500">0 Aktif • 0 Selesai</p>
-            </div>
-            <button type="button" onclick="loadAllData()" class="px-2.5 py-1 rounded-xl bg-slate-200/80 hover:bg-slate-300 text-[10.5px] font-extrabold text-slate-700">Refresh</button>
-          </div>
-
-          <div class="grid grid-cols-2 gap-1.5 bg-slate-200/70 p-1 rounded-xl">
-            <button type="button" id="officer-tab-active-btn" onclick="switchOfficerTaskTab('active')" class="subtab-btn subtab-btn-active">
-              <span>Tugas Masuk / Aktif</span>
-              <span id="officer-active-count" class="subtab-count">0</span>
-            </button>
-            <button type="button" id="officer-tab-done-btn" onclick="switchOfficerTaskTab('done')" class="subtab-btn">
-              <span>Selesai Dibersihkan</span>
-              <span id="officer-done-count" class="subtab-count">0</span>
-            </button>
-          </div>
-
-          <div id="officer-active-panel" class="space-y-2.5"></div>
-          <div id="officer-done-panel" class="space-y-2.5 hidden"></div>
-        </div>
-
-        <!-- EMPTY STATE SAAT MODE APPROVAL ON & BELUM ADA TUGAS DIPILIH -->
-        <div id="officer-empty-state" class="hidden glass-card rounded-3xl p-6 text-center space-y-2.5 border border-teal-200">
-          <div class="w-12 h-12 mx-auto rounded-2xl bg-teal-50 text-teal-600 flex items-center justify-center empty-float">
-            <i data-lucide="sparkles" class="w-6 h-6"></i>
-          </div>
-          <h3 class="text-sm font-extrabold text-slate-900">Belum Ada Tugas Kebersihan Masuk</h3>
-          <p class="text-[11px] text-slate-500 leading-relaxed">Form input manual <strong>Cek Kamar</strong> disembunyikan selama sakelar <strong>Minta Approve</strong> dalam status <strong>ON</strong>. Silakan tunggu perintah dari Perawat atau klik tugas yang masuk di atas.</p>
-        </div>
-
-        <!-- FORM CEKLIS KEBERSIHAN KAMAR -->
-        <div id="inspect-form-card" class="glass-card rounded-3xl p-4 sm:p-5 shadow-sm border border-teal-200/80 space-y-4">
-          <div class="flex items-start justify-between gap-2 border-b border-slate-100 pb-3">
-            <div>
-              <span class="text-[10px] font-extrabold uppercase tracking-wider text-teal-600">Standar Kebersihan &amp; Kesiapan Kamar</span>
-              <h2 class="text-base font-extrabold text-slate-900 mt-0.5">Form Cek Kesiapan Kamar</h2>
-              <p class="text-[11px] text-slate-500">Durasi: <strong id="timer-display" class="text-teal-700">00:00</strong></p>
-            </div>
-            <div class="flex flex-col items-end gap-1">
-              <span id="readiness-badge" class="text-[11px] font-extrabold px-2.5 py-1 rounded-full bg-teal-100 text-teal-800">Skor: 0%</span>
-              <button type="button" id="btn-close-officer-form" onclick="closeOfficerTaskForm()" class="hidden text-[10px] font-extrabold text-slate-500 hover:text-rose-600 underline">Tutup Form</button>
-            </div>
-          </div>
-
-          <div id="prefill-review-banner" class="hidden rounded-2xl bg-indigo-50 border border-indigo-200 p-3 space-y-2">
-            <p id="prefill-review-desc" class="text-[11px] text-indigo-950 font-semibold leading-relaxed"></p>
-            <div class="flex flex-wrap gap-1.5">
-              <button type="button" id="btn-direct-approve-form" onclick="approveActiveFormReport()" class="hidden px-3 py-1.5 bg-emerald-600 text-white rounded-xl text-[10.5px] font-extrabold">Approve Siap Pakai</button>
-              <button type="button" id="btn-officer-confirm-clean" onclick="confirmRoomCleanedToNurse()" class="hidden px-3 py-1.5 bg-teal-600 text-white rounded-xl text-[10.5px] font-extrabold">Konfirmasi Selesai Dibersihkan</button>
-              <button type="button" onclick="togglePrefillChecklistDetail()" class="px-2.5 py-1.5 bg-white border border-indigo-200 text-indigo-800 rounded-xl text-[10px] font-bold">Lihat Ringkasan</button>
-            </div>
-            <div id="prefill-checklist-summary-box" class="hidden space-y-2 pt-2 border-t border-indigo-200/70">
-              <div id="prefill-checklist-items-list" class="space-y-1 text-[11px]"></div>
-              <div id="prefill-photos-preview-row" class="hidden grid grid-cols-2 gap-2"></div>
-            </div>
-          </div>
-
-          <!-- SINKRONISASI JENIS CEKLIS PEMBERSIHAN -->
-          <div id="cleaning-mode-box" class="rounded-2xl bg-slate-50 border border-slate-200 p-3 space-y-2">
-            <input type="hidden" id="cleaning-mode-value" value="rutin" />
-            <div class="flex items-center justify-between">
-              <span class="text-[11px] font-extrabold text-slate-800">Jenis Ceklis Pembersihan (Otomatis Sinkron)</span>
-              <span id="cleaning-mode-sync-badge" class="text-[9.5px] font-extrabold px-2 py-0.5 rounded-full bg-teal-100 text-teal-800">Sinkron Perintah</span>
-            </div>
-            <div class="grid grid-cols-2 gap-2">
-              <button type="button" id="cleaning-mode-rutin-btn" onclick="setCleaningMode('rutin')" class="task-action-btn justify-center bg-teal-600 text-white shadow-sm">
-                <span>🛏️</span> Rutin / Standar
-              </button>
-              <button type="button" id="cleaning-mode-pulang-btn" onclick="setCleaningMode('pulang')" class="task-action-btn justify-center bg-white text-slate-600 border border-slate-200">
-                <span>🚪</span> Setelah Pasien Pulang
-              </button>
-            </div>
-            <p id="cleaning-mode-hint" class="text-[10.5px] text-slate-600 leading-relaxed"></p>
-          </div>
-
-          <form id="inspection-form" class="space-y-3.5">
-            <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
-              <div>
-                <label class="block text-[11px] font-extrabold text-slate-700 mb-1">1. Unit Kamar</label>
-                <select id="inspect-unit" onchange="handleInspectUnitChange()" required class="w-full px-3 py-2.5 rounded-xl bg-slate-50 border border-slate-200 text-xs font-bold text-slate-800 outline-none focus:border-teal-500"></select>
-              </div>
-              <div>
-                <label class="block text-[11px] font-extrabold text-slate-700 mb-1">2. Shift Kerja</label>
-                <select id="inspect-shift" class="w-full px-3 py-2.5 rounded-xl bg-slate-50 border border-slate-200 text-xs font-bold text-slate-800 outline-none focus:border-teal-500"></select>
-              </div>
-            </div>
-
-            <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
-              <div>
-                <label class="block text-[11px] font-extrabold text-slate-700 mb-1">3. Peninjau / Tujuan Approval</label>
-                <select id="inspect-officer-select" class="w-full px-3 py-2.5 rounded-xl bg-slate-50 border border-slate-200 text-xs font-bold text-slate-800 outline-none focus:border-teal-500"></select>
-              </div>
-              <div>
-                <div class="flex items-center justify-between mb-1">
-                  <label class="text-[11px] font-extrabold text-slate-700">4. Petugas Pelaksana</label>
-                  <span id="executor-lock-badge" class="text-[9.5px] font-bold text-slate-500"></span>
-                </div>
-                <select id="inspect-executor-select" class="w-full px-3 py-2.5 rounded-xl bg-slate-50 border border-slate-200 text-xs font-bold text-slate-800 outline-none focus:border-teal-500"></select>
-              </div>
-            </div>
-
-            <div class="space-y-2">
-              <label id="checklist-section-label" class="block text-[11px] font-extrabold text-slate-800">5. Checklist Kebersihan Kamar</label>
-              <div id="checklist-container" class="space-y-2"></div>
-            </div>
-
-            <!-- DOKUMENTASI FOTO -->
-            <div class="space-y-2">
-              <label class="block text-[11px] font-extrabold text-slate-700">6. Dokumentasi Foto Bukti (Kamera / Galeri)</label>
-              <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                <div id="box-upload-room" class="rounded-2xl border-2 border-dashed border-slate-300 bg-gradient-to-b from-white to-slate-50 p-3 text-center space-y-2 transition">
-                  <div class="flex items-center justify-between">
-                    <span class="text-[11px] font-extrabold text-slate-800">Foto Area Kamar &amp; Bed</span>
-                    <button type="button" id="btn-clear-room" onclick="clearSinglePhoto('room')" class="hidden text-[10px] font-bold text-rose-600 hover:underline">Hapus</button>
-                  </div>
-                  <div id="preview-wrap-room" class="hidden">
-                    <img id="preview-room" onclick="zoomPhoto(this.src)" class="w-full h-36 object-cover rounded-xl border border-slate-200 cursor-pointer shadow-sm" />
-                  </div>
-                  <div id="placeholder-room" class="py-3 text-slate-400">
-                    <i data-lucide="camera" class="w-6 h-6 mx-auto mb-1 opacity-60"></i>
-                    <p class="text-[10px]">Foto kondisi kamar &amp; sprei</p>
-                  </div>
-                  <div class="grid grid-cols-2 gap-1.5 pt-1">
-                    <button type="button" onclick="triggerPhotoPicker('room', 'camera')" class="py-2 px-2 bg-teal-600 text-white rounded-xl text-[11px] font-extrabold flex items-center justify-center gap-1">
-                      <i data-lucide="camera" class="w-3.5 h-3.5"></i> Kamera
-                    </button>
-                    <button type="button" onclick="triggerPhotoPicker('room', 'album')" class="py-2 px-2 bg-slate-800 text-white rounded-xl text-[11px] font-extrabold flex items-center justify-center gap-1">
-                      <i data-lucide="image" class="w-3.5 h-3.5"></i> Album
-                    </button>
-                  </div>
-                  <input type="file" id="input-camera-room" accept="image/*" capture="environment" class="hidden" onchange="handlePhoto(event, 'room')" />
-                  <input type="file" id="input-album-room" accept="image/*" class="hidden" onchange="handlePhoto(event, 'room')" />
-                </div>
-
-                <div id="box-upload-toilet" class="rounded-2xl border-2 border-dashed border-slate-300 bg-gradient-to-b from-white to-slate-50 p-3 text-center space-y-2 transition">
-                  <div class="flex items-center justify-between">
-                    <span class="text-[11px] font-extrabold text-slate-800">Foto Kamar Mandi &amp; Sanitasi</span>
-                    <button type="button" id="btn-clear-toilet" onclick="clearSinglePhoto('toilet')" class="hidden text-[10px] font-bold text-rose-600 hover:underline">Hapus</button>
-                  </div>
-                  <div id="preview-wrap-toilet" class="hidden">
-                    <img id="preview-toilet" onclick="zoomPhoto(this.src)" class="w-full h-36 object-cover rounded-xl border border-slate-200 cursor-pointer shadow-sm" />
-                  </div>
-                  <div id="placeholder-toilet" class="py-3 text-slate-400">
-                    <i data-lucide="camera" class="w-6 h-6 mx-auto mb-1 opacity-60"></i>
-                    <p class="text-[10px]">Foto kebersihan toilet &amp; lantai</p>
-                  </div>
-                  <div class="grid grid-cols-2 gap-1.5 pt-1">
-                    <button type="button" onclick="triggerPhotoPicker('toilet', 'camera')" class="py-2 px-2 bg-teal-600 text-white rounded-xl text-[11px] font-extrabold flex items-center justify-center gap-1">
-                      <i data-lucide="camera" class="w-3.5 h-3.5"></i> Kamera
-                    </button>
-                    <button type="button" onclick="triggerPhotoPicker('toilet', 'album')" class="py-2 px-2 bg-slate-800 text-white rounded-xl text-[11px] font-extrabold flex items-center justify-center gap-1">
-                      <i data-lucide="image" class="w-3.5 h-3.5"></i> Album
-                    </button>
-                  </div>
-                  <input type="file" id="input-camera-toilet" accept="image/*" capture="environment" class="hidden" onchange="handlePhoto(event, 'toilet')" />
-                  <input type="file" id="input-album-toilet" accept="image/*" class="hidden" onchange="handlePhoto(event, 'toilet')" />
-                </div>
-              </div>
-            </div>
-
-            <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
-              <div>
-                <label class="block text-[11px] font-extrabold text-slate-700 mb-1">7. Status Hasil Pengecekan</label>
-                <select id="inspect-feedback-status" onchange="handleFeedbackStatusChange()" class="w-full px-3 py-2.5 rounded-xl bg-slate-50 border border-slate-200 text-xs font-bold text-slate-800 outline-none">
-                  <option value="Menunggu Approval Perawat">Menunggu Approval</option>
-                  <option id="opt-feedback-approved" value="Sesuai Standar (Approved)">Sesuai Standar (Approved)</option>
-                  <option value="Perlu Perbaikan Ulang">Perlu Perbaikan Ulang</option>
-                </select>
-              </div>
-              <div>
-                <label class="block text-[11px] font-extrabold text-slate-700 mb-1">Detail Tanggapan / Revisi</label>
-                <input type="text" id="inspect-feedback-detail" maxlength="200" placeholder="Opsional..." class="w-full px-3 py-2.5 rounded-xl bg-slate-50 border border-slate-200 text-xs text-slate-800 outline-none" />
-              </div>
-            </div>
-
-            <div>
-              <label class="block text-[11px] font-extrabold text-slate-700 mb-1">8. Catatan Tambahan Petugas</label>
-              <textarea id="inspect-notes" rows="2" maxlength="400" placeholder="Tuliskan catatan kondisi kamar jika ada..." class="w-full px-3 py-2.5 rounded-xl bg-slate-50 border border-slate-200 text-xs text-slate-800 outline-none"></textarea>
-            </div>
-
-            <div class="grid grid-cols-2 gap-2.5 pt-1">
-              <button type="submit" id="btn-submit-inspect" class="py-3.5 px-3 bg-teal-600 hover:bg-teal-700 active:scale-[0.99] text-white font-extrabold rounded-2xl text-xs shadow-md transition">
-                Simpan Laporan
-              </button>
-              <button type="button" id="btn-submit-wa" onclick="saveAndSendWhatsApp()" class="py-3.5 px-3 bg-emerald-600 hover:bg-emerald-700 active:scale-[0.99] text-white font-extrabold rounded-2xl text-xs flex items-center justify-center gap-1.5 shadow-md transition">
-                <i data-lucide="send" class="w-4 h-4"></i> Simpan &amp; WA
-              </button>
-            </div>
-          </form>
-        </div>
-      </section>
-
-      <!-- 3. TAB PERBAIKAN TEKNISI (INJECTED & ENHANCED IN APP.JS) -->
-
-      <!-- 4. TAB DAPUR / PENYAJI MAKANAN -->
-      <section id="tab-dapur" class="page-section hidden space-y-4">
-        <div class="rounded-2xl bg-gradient-to-r from-amber-600 to-orange-600 text-white p-4 shadow-lg flex items-center justify-between gap-3">
-          <div class="space-y-0.5">
-            <span class="text-[9.5px] font-extrabold uppercase tracking-wider bg-white/20 px-2 py-0.5 rounded-full">Unit Gizi &amp; Penyaji Makanan</span>
-            <h2 class="text-sm sm:text-base font-extrabold">Jadwal Pasien Masuk &amp; Penyajian Makanan</h2>
-            <p class="text-[11px] text-amber-50">Menampilkan kamar terisi pasien dan kamar yang dijadwalkan masuk oleh Perawat.</p>
-          </div>
-          <i data-lucide="utensils" class="w-8 h-8 shrink-0 opacity-90"></i>
-        </div>
-
-        <div class="grid grid-cols-3 gap-2.5">
-          <div class="glass-card rounded-2xl p-3 text-center border-emerald-200">
-            <span class="text-[10px] font-extrabold text-emerald-700 uppercase block">Kamar Terisi</span>
-            <span id="dapur-stat-terisi" class="text-xl font-extrabold text-emerald-600">0</span>
-          </div>
-          <div class="glass-card rounded-2xl p-3 text-center border-sky-200">
-            <span class="text-[10px] font-extrabold text-sky-700 uppercase block">Jadwal Masuk</span>
-            <span id="dapur-stat-masuk" class="text-xl font-extrabold text-sky-600">0</span>
-          </div>
-          <div class="glass-card rounded-2xl p-3 text-center border-amber-200">
-            <span class="text-[10px] font-extrabold text-amber-700 uppercase block">Disajikan Hari Ini</span>
-            <span id="dapur-stat-disajikan" class="text-xl font-extrabold text-amber-600">0</span>
-          </div>
-        </div>
-
-        <div class="flex items-center justify-between px-1">
-          <h3 class="text-xs font-extrabold text-slate-800 uppercase tracking-wide">Daftar Kamar Aktif &amp; Jadwal Masuk</h3>
-          <button type="button" onclick="loadAllData()" class="px-2.5 py-1 rounded-xl bg-slate-200/80 hover:bg-slate-300 text-[10.5px] font-extrabold text-slate-700">Refresh</button>
-        </div>
-
-        <div id="dapur-room-list" class="space-y-3"></div>
-      </section>
-
-      <!-- 5. TAB SECURITY / KEAMANAN -->
-      <section id="tab-security" class="page-section hidden space-y-4">
-        <div class="rounded-2xl bg-gradient-to-r from-slate-800 to-slate-900 text-white p-4 shadow-lg flex items-center justify-between gap-3">
-          <div class="space-y-0.5">
-            <span class="text-[9.5px] font-extrabold uppercase tracking-wider bg-white/15 px-2 py-0.5 rounded-full">Pos Security &amp; Keamanan</span>
-            <h2 class="text-sm sm:text-base font-extrabold">Pantau Status Ketersediaan Kamar</h2>
-            <p class="text-[11px] text-slate-300">Ringkasan cepat status seluruh kamar rawat inap (Kosong &amp; Terisi).</p>
-          </div>
-          <i data-lucide="shield" class="w-8 h-8 shrink-0 text-teal-400"></i>
-        </div>
-
-        <div class="grid grid-cols-3 gap-2.5">
-          <div class="glass-card rounded-2xl p-3 text-center border-slate-200">
-            <span class="text-[10px] font-extrabold text-slate-600 uppercase block">Total Kamar</span>
-            <span id="sec-stat-total" class="text-xl font-extrabold text-slate-900">0</span>
-          </div>
-          <div class="glass-card rounded-2xl p-3 text-center border-slate-300">
-            <span class="text-[10px] font-extrabold text-slate-700 uppercase block">Kosong</span>
-            <span id="sec-stat-kosong" class="text-xl font-extrabold text-slate-700">0</span>
-          </div>
-          <div class="glass-card rounded-2xl p-3 text-center border-emerald-200">
-            <span class="text-[10px] font-extrabold text-emerald-700 uppercase block">Terisi</span>
-            <span id="sec-stat-terisi" class="text-xl font-extrabold text-emerald-600">0</span>
-          </div>
-        </div>
-
-        <div class="grid grid-cols-3 gap-1.5 bg-slate-200/70 p-1 rounded-xl">
-          <button type="button" id="sec-filter-all" onclick="setSecurityRoomFilter('all')" class="subtab-btn subtab-btn-active">Semua Kamar</button>
-          <button type="button" id="sec-filter-kosong" onclick="setSecurityRoomFilter('kosong')" class="subtab-btn">Kosong</button>
-          <button type="button" id="sec-filter-terisi" onclick="setSecurityRoomFilter('terisi')" class="subtab-btn">Terisi</button>
-        </div>
-
-        <div id="security-room-grid" class="grid grid-cols-1 sm:grid-cols-2 gap-2.5"></div>
-      </section>
-
-      <!-- 6. TAB ANALITIK & REKAP LAPORAN MANAJEMEN (LENGKAP 6 KOMPONEN) -->
-      <section id="tab-analytics" class="page-section hidden space-y-4">
-        <div class="glass-card rounded-3xl p-4 sm:p-5 shadow-sm space-y-3">
-          <div class="flex items-center justify-between gap-2">
-            <div>
-              <span class="text-[10px] font-extrabold uppercase tracking-wider text-teal-600">Executive Dashboard &amp; Laporan</span>
-              <h2 class="text-base font-extrabold text-slate-900">Analitik &amp; Rekap Kesiapan Kamar</h2>
-            </div>
-            <span id="export-filter-count" class="shrink-0 text-[10px] font-extrabold px-2.5 py-1 rounded-full bg-teal-100 text-teal-800">0 Data</span>
-          </div>
-
-          <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-            <div>
-              <label class="block text-[10px] font-extrabold text-slate-600 mb-1">Filter Unit Kamar</label>
-              <select id="export-filter-unit" onchange="renderAnalytics()" class="w-full px-3 py-2 rounded-xl bg-slate-50 border border-slate-200 text-xs font-bold text-slate-800"></select>
-            </div>
-            <div class="grid grid-cols-2 gap-1.5">
-              <div>
-                <label class="block text-[10px] font-extrabold text-slate-600 mb-1">Dari Bulan</label>
-                <div class="flex gap-1">
-                  <select id="export-start-month" onchange="renderAnalytics()" class="w-1/2 px-2 py-2 rounded-xl bg-slate-50 border border-slate-200 text-[11px] font-bold"></select>
-                  <select id="export-start-year" onchange="renderAnalytics()" class="w-1/2 px-2 py-2 rounded-xl bg-slate-50 border border-slate-200 text-[11px] font-bold"></select>
-                </div>
-              </div>
-              <div>
-                <label class="block text-[10px] font-extrabold text-slate-600 mb-1">Sampai Bulan</label>
-                <div class="flex gap-1">
-                  <select id="export-end-month" onchange="renderAnalytics()" class="w-1/2 px-2 py-2 rounded-xl bg-slate-50 border border-slate-200 text-[11px] font-bold"></select>
-                  <select id="export-end-year" onchange="renderAnalytics()" class="w-1/2 px-2 py-2 rounded-xl bg-slate-50 border border-slate-200 text-[11px] font-bold"></select>
-                </div>
-              </div>
-            </div>
-          </div>
-
-          <div class="flex flex-wrap items-center gap-3 pt-1 text-[11px]">
-            <label class="flex items-center gap-1.5 font-semibold text-slate-700 cursor-pointer"><input type="checkbox" id="exp-opt-room-usage" checked class="accent-teal-600" /> Pemakaian Kamar</label>
-            <label class="flex items-center gap-1.5 font-semibold text-slate-700 cursor-pointer"><input type="checkbox" id="exp-opt-discipline" checked class="accent-teal-600" /> Kinerja Petugas</label>
-            <label class="flex items-center gap-1.5 font-semibold text-slate-700 cursor-pointer"><input type="checkbox" id="exp-opt-recap-table" checked class="accent-teal-600" /> Tabel Rekap</label>
-            <label class="flex items-center gap-1.5 font-semibold text-slate-700 cursor-pointer"><input type="checkbox" id="export-pdf-include-photos" class="accent-teal-600" /> Foto PDF</label>
-          </div>
-
-          <div class="grid grid-cols-2 gap-2 pt-1">
-            <button type="button" onclick="openExportPreviewModal('pdf')" class="py-2.5 px-3 bg-rose-600 hover:bg-rose-700 text-white rounded-xl text-xs font-extrabold flex items-center justify-center gap-1.5 shadow-sm">
-              <i data-lucide="file-text" class="w-4 h-4"></i> Pratinjau &amp; PDF
-            </button>
-            <button type="button" onclick="openExportPreviewModal('excel')" class="py-2.5 px-3 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl text-xs font-extrabold flex items-center justify-center gap-1.5 shadow-sm">
-              <i data-lucide="sheet" class="w-4 h-4"></i> Pratinjau &amp; Excel
-            </button>
-          </div>
-        </div>
-
-        <!-- RINGKASAN KPI & KOMPOSISI STATUS KAMAR -->
-        <div class="glass-card rounded-3xl p-4 shadow-sm grid grid-cols-1 sm:grid-cols-2 gap-4 items-center">
-          <div class="space-y-1.5">
-            <div>
-              <h3 class="text-xs font-extrabold text-slate-900 uppercase">Komposisi Status Kamar Saat Ini</h3>
-              <p class="text-[10px] text-slate-500 font-semibold">Proporsi kamar terpakai/siap, kosong, dan maintenance</p>
-            </div>
-            <div class="h-44 relative"><canvas id="chart-status"></canvas></div>
-          </div>
-          <div class="grid grid-cols-2 gap-2 text-xs">
-            <div class="p-2.5 rounded-2xl bg-slate-50 border border-slate-100">
-              <span class="text-[10px] text-slate-400 font-bold block">Total Aktivitas (Filter)</span>
-              <strong id="analytic-total" class="text-slate-900">0 Laporan</strong>
-            </div>
-            <div class="p-2.5 rounded-2xl bg-emerald-50/70 border border-emerald-100">
-              <span class="text-[10px] text-emerald-700 font-bold block">Rata-rata Skor</span>
-              <strong id="analytic-pure-score" class="text-emerald-700">0%</strong>
-            </div>
-            <div class="p-2.5 rounded-2xl bg-amber-50/70 border border-amber-100">
-              <span class="text-[10px] text-amber-700 font-bold block">Okupansi Kamar</span>
-              <strong id="analytic-occupancy" class="text-amber-700">0%</strong>
-            </div>
-            <div class="p-2.5 rounded-2xl bg-indigo-50/70 border border-indigo-100">
-              <span class="text-[10px] text-indigo-700 font-bold block">Rata-rata Durasi</span>
-              <strong id="analytic-avg-time" class="text-indigo-700">0 Detik</strong>
-            </div>
-          </div>
-        </div>
-
-        <!-- 1. GRAFIK TREN PENGGUNAAN KAMAR -->
-        <div class="glass-card rounded-3xl p-4 shadow-sm space-y-3 border border-teal-200/80">
-          <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
-            <div class="flex items-start gap-2">
-              <div class="w-8 h-8 rounded-xl bg-teal-50 text-teal-600 flex items-center justify-center shrink-0 mt-0.5"><i data-lucide="trending-up" class="w-4 h-4"></i></div>
-              <div>
-                <h3 class="text-xs font-extrabold text-slate-900 uppercase">1. Tren Penggunaan Kamar</h3>
-                <p class="text-[10px] text-slate-500 font-semibold">Pergerakan permintaan kamar disiapkan, kamar siap pakai, dan pasien pulang.</p>
-              </div>
-            </div>
-            <div class="flex gap-1 bg-slate-100 p-1 rounded-xl self-start sm:self-auto">
-              <button type="button" id="trend-grp-auto" onclick="setTrendChartGrouping('auto')" class="subtab-btn subtab-btn-active !py-1 !px-2">Otomatis</button>
-              <button type="button" id="trend-grp-daily" onclick="setTrendChartGrouping('daily')" class="subtab-btn !py-1 !px-2">Harian</button>
-              <button type="button" id="trend-grp-monthly" onclick="setTrendChartGrouping('monthly')" class="subtab-btn !py-1 !px-2">Bulanan</button>
-            </div>
-          </div>
-          <div class="h-52 relative"><canvas id="chart-room-trend"></canvas></div>
-          <div id="room-trend-summary-pills" class="grid grid-cols-3 gap-2 text-center text-[10.5px]"></div>
-        </div>
-
-        <!-- 2. GRAFIK KINERJA PETUGAS (KEBERSIHAN & TEKNISI) -->
-        <div class="glass-card rounded-3xl p-4 shadow-sm space-y-3 border border-indigo-200/80">
-          <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
-            <div class="flex items-start gap-2">
-              <div class="w-8 h-8 rounded-xl bg-indigo-50 text-indigo-600 flex items-center justify-center shrink-0 mt-0.5"><i data-lucide="bar-chart-2" class="w-4 h-4"></i></div>
-              <div>
-                <h3 class="text-xs font-extrabold text-slate-900 uppercase">2. Grafik Kinerja Petugas (Kebersihan &amp; Teknisi)</h3>
-                <p class="text-[10px] text-slate-500 font-semibold">Perbandingan jumlah tugas selesai, berjalan/revisi, dan rata-rata skor.</p>
-              </div>
-            </div>
-            <div class="flex gap-1 bg-slate-100 p-1 rounded-xl self-start sm:self-auto">
-              <button type="button" id="perf-role-all" onclick="setPerfChartRoleFilter('all')" class="subtab-btn subtab-btn-active !py-1 !px-2">Semua</button>
-              <button type="button" id="perf-role-petugas" onclick="setPerfChartRoleFilter('petugas')" class="subtab-btn !py-1 !px-2">Kebersihan</button>
-              <button type="button" id="perf-role-teknisi" onclick="setPerfChartRoleFilter('teknisi')" class="subtab-btn !py-1 !px-2">Teknisi</button>
-            </div>
-          </div>
-          <div class="h-56 relative"><canvas id="chart-staff-performance"></canvas></div>
-          <div class="overflow-x-auto pt-1">
-            <table class="w-full text-[11px] min-w-[520px]">
-              <thead>
-                <tr class="text-left text-slate-400 border-b border-slate-200">
-                  <th class="py-1.5">Nama Petugas</th>
-                  <th class="py-1.5">Peran</th>
-                  <th class="py-1.5 text-center">Total Tugas</th>
-                  <th class="py-1.5 text-center">Selesai</th>
-                  <th class="py-1.5 text-center">Berjalan / Ulang</th>
-                  <th class="py-1.5 text-right">Rata Skor</th>
-                </tr>
-              </thead>
-              <tbody id="discipline-tbody"></tbody>
-            </table>
-          </div>
-        </div>
-
-        <!-- 3. TABEL INFORMASI KAMAR TERPAKAI DAN KOSONG -->
-        <div class="glass-card rounded-3xl p-4 shadow-sm space-y-2.5">
-          <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
-            <div class="flex items-start gap-2">
-              <div class="w-8 h-8 rounded-xl bg-emerald-50 text-emerald-600 flex items-center justify-center shrink-0"><i data-lucide="bed-double" class="w-4 h-4"></i></div>
-              <div>
-                <h3 class="text-xs font-extrabold text-slate-900 uppercase">3. Tabel Informasi Kamar Terpakai &amp; Kosong</h3>
-                <p id="room-usage-summary-line" class="text-[10px] font-bold text-slate-500">Total: <strong id="rekap-total-unit-badge">0</strong> Kamar</p>
-              </div>
-            </div>
-            <div class="flex flex-wrap gap-1 bg-slate-100 p-1 rounded-xl self-start sm:self-auto">
-              <button type="button" id="usage-flt-all" onclick="setUsageTableFilter('all')" class="subtab-btn subtab-btn-active !py-1 !px-2">Semua</button>
-              <button type="button" id="usage-flt-terpakai" onclick="setUsageTableFilter('terpakai')" class="subtab-btn !py-1 !px-2">Terpakai</button>
-              <button type="button" id="usage-flt-kosong" onclick="setUsageTableFilter('kosong')" class="subtab-btn !py-1 !px-2">Kosong</button>
-              <button type="button" id="usage-flt-proses" onclick="setUsageTableFilter('proses')" class="subtab-btn !py-1 !px-2">Proses/Maint</button>
-            </div>
-          </div>
-          <div class="overflow-x-auto">
-            <table class="w-full text-[11px] min-w-[520px]">
-              <thead>
-                <tr class="text-left text-slate-400 border-b border-slate-200">
-                  <th class="py-1.5">Kamar / Unit</th>
-                  <th class="py-1.5 text-center">Status Kamar</th>
-                  <th class="py-1.5">Keterangan Terakhir</th>
-                  <th class="py-1.5 text-right">Aktivitas</th>
-                </tr>
-              </thead>
-              <tbody id="room-usage-period-tbody"></tbody>
-            </table>
-          </div>
-        </div>
-
-        <!-- 4. TABEL RESPON PETUGAS TERHADAP PERMINTAAN PERAWAT -->
-        <div class="glass-card rounded-3xl p-4 shadow-sm space-y-2.5">
-          <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
-            <div class="flex items-start gap-2">
-              <div class="w-8 h-8 rounded-xl bg-sky-50 text-sky-600 flex items-center justify-center shrink-0"><i data-lucide="message-square-reply" class="w-4 h-4"></i></div>
-              <div>
-                <h3 class="text-xs font-extrabold text-slate-900 uppercase">4. Tabel Respon Petugas atas Permintaan Perawat</h3>
-                <p class="text-[10px] text-slate-500 font-semibold">Tanggapan Kebersihan &amp; Teknisi terhadap panggilan perawat beserta waktu respon.</p>
-              </div>
-            </div>
-            <div class="flex gap-1 bg-slate-100 p-1 rounded-xl self-start sm:self-auto">
-              <button type="button" id="resp-flt-all" onclick="setNurseRespFilter('all')" class="subtab-btn subtab-btn-active !py-1 !px-2">Semua</button>
-              <button type="button" id="resp-flt-kebersihan" onclick="setNurseRespFilter('kebersihan')" class="subtab-btn !py-1 !px-2">Kebersihan</button>
-              <button type="button" id="resp-flt-teknisi" onclick="setNurseRespFilter('teknisi')" class="subtab-btn !py-1 !px-2">Teknisi</button>
-            </div>
-          </div>
-          <div class="overflow-x-auto">
-            <table class="w-full text-[11px] min-w-[600px]">
-              <thead>
-                <tr class="text-left text-slate-400 border-b border-slate-200">
-                  <th class="py-1.5">Waktu Permintaan</th>
-                  <th class="py-1.5">Kamar</th>
-                  <th class="py-1.5">Permintaan &amp; Tujuan</th>
-                  <th class="py-1.5">Perawat Pengaju</th>
-                  <th class="py-1.5">Ditanggapi Oleh</th>
-                  <th class="py-1.5 text-center">Lama Respon</th>
-                  <th class="py-1.5 text-right">Status</th>
-                </tr>
-              </thead>
-              <tbody id="nurse-response-tbody"></tbody>
-            </table>
-          </div>
-        </div>
-
-        <!-- 5. TABEL KEPATUHAN PENGISIAN FORM CHECKLIST -->
-        <div class="glass-card rounded-3xl p-4 shadow-sm space-y-2.5">
-          <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
-            <div class="flex items-start gap-2">
-              <div class="w-8 h-8 rounded-xl bg-teal-50 text-teal-600 flex items-center justify-center shrink-0"><i data-lucide="clipboard-check" class="w-4 h-4"></i></div>
-              <div>
-                <h3 class="text-xs font-extrabold text-slate-900 uppercase">5. Tabel Kepatuhan Pengisian Form Checklist</h3>
-                <p class="text-[10px] text-slate-500 font-semibold">Kelengkapan centang form, lampiran foto bukti, dan skor petugas kebersihan &amp; teknisi.</p>
-              </div>
-            </div>
-            <div class="flex gap-1 bg-slate-100 p-1 rounded-xl self-start sm:self-auto">
-              <button type="button" id="comp-flt-all" onclick="setComplianceRoleFilter('all')" class="subtab-btn subtab-btn-active !py-1 !px-2">Semua</button>
-              <button type="button" id="comp-flt-petugas" onclick="setComplianceRoleFilter('petugas')" class="subtab-btn !py-1 !px-2">Kebersihan</button>
-              <button type="button" id="comp-flt-teknisi" onclick="setComplianceRoleFilter('teknisi')" class="subtab-btn !py-1 !px-2">Teknisi</button>
-            </div>
-          </div>
-          <div class="overflow-x-auto">
-            <table class="w-full text-[11px] min-w-[580px]">
-              <thead>
-                <tr class="text-left text-slate-400 border-b border-slate-200">
-                  <th class="py-1.5">Nama Petugas</th>
-                  <th class="py-1.5">Peran</th>
-                  <th class="py-1.5 text-center">Form Diisi</th>
-                  <th class="py-1.5 text-center">Ceklis 100%</th>
-                  <th class="py-1.5 text-center">Foto Bukti</th>
-                  <th class="py-1.5 text-center">Rata Skor</th>
-                  <th class="py-1.5 text-right">Kepatuhan</th>
-                </tr>
-              </thead>
-              <tbody id="checklist-compliance-tbody"></tbody>
-            </table>
-          </div>
-        </div>
-
-        <!-- 6. TABEL LAPORAN KERUSAKAN -->
-        <div class="glass-card rounded-3xl p-4 shadow-sm space-y-2.5">
-          <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
-            <div class="flex items-start gap-2">
-              <div class="w-8 h-8 rounded-xl bg-purple-50 text-purple-600 flex items-center justify-center shrink-0"><i data-lucide="wrench" class="w-4 h-4"></i></div>
-              <div>
-                <h3 class="text-xs font-extrabold text-slate-900 uppercase">6. Tabel Laporan Kerusakan Fasilitas</h3>
-                <p id="repair-table-summary-line" class="text-[10px] text-slate-500 font-semibold">Seluruh tiket kerusakan kamar beserta status penanganan teknisi.</p>
-              </div>
-            </div>
-            <div class="flex flex-wrap gap-1 bg-slate-100 p-1 rounded-xl self-start sm:self-auto">
-              <button type="button" id="rep-flt-all" onclick="setRepairTableFilter('all')" class="subtab-btn subtab-btn-active !py-1 !px-2">Semua</button>
-              <button type="button" id="rep-flt-menunggu" onclick="setRepairTableFilter('menunggu')" class="subtab-btn !py-1 !px-2">Menunggu</button>
-              <button type="button" id="rep-flt-proses" onclick="setRepairTableFilter('proses')" class="subtab-btn !py-1 !px-2">Dikerjakan</button>
-              <button type="button" id="rep-flt-selesai" onclick="setRepairTableFilter('selesai')" class="subtab-btn !py-1 !px-2">Selesai</button>
-            </div>
-          </div>
-          <div class="overflow-x-auto">
-            <table class="w-full text-[11px] min-w-[600px]">
-              <thead>
-                <tr class="text-left text-slate-400 border-b border-slate-200">
-                  <th class="py-1.5">Waktu</th>
-                  <th class="py-1.5">Kamar</th>
-                  <th class="py-1.5">Kategori &amp; Detail</th>
-                  <th class="py-1.5">Pelapor</th>
-                  <th class="py-1.5">Teknisi PIC</th>
-                  <th class="py-1.5 text-center">Foto</th>
-                  <th class="py-1.5 text-right">Status</th>
-                </tr>
-              </thead>
-              <tbody id="repair-report-tbody"></tbody>
-            </table>
-          </div>
-        </div>
-
-        <!-- RIWAYAT LAPORAN -->
-        <div class="space-y-2.5">
-          <div onclick="handleSecretHistoryTap()" class="flex items-center justify-between px-1 cursor-pointer select-none">
-            <h3 class="text-xs font-extrabold text-slate-800 uppercase tracking-wide">Riwayat Aktivitas &amp; Laporan</h3>
-            <span id="creator-mode-badge" class="hidden text-[9.5px] font-extrabold px-2 py-0.5 rounded-full bg-rose-600 text-white">Mode Hapus Aktif</span>
-          </div>
-          <div id="history-list" class="space-y-2.5"></div>
-        </div>
-
-        <!-- LOG AUDIT PERMANEN -->
-        <div id="audit-log-card" class="glass-card rounded-3xl p-4 shadow-sm space-y-2.5 border border-slate-300">
-          <div class="flex items-center justify-between">
-            <div class="flex items-center gap-1.5">
-              <i data-lucide="shield-alert" class="w-4 h-4 text-slate-700"></i>
-              <h3 class="text-xs font-extrabold text-slate-900 uppercase">Log Audit Permanen (Server Timestamp)</h3>
-            </div>
-            <span class="text-[9.5px] font-extrabold px-2 py-0.5 rounded-full bg-slate-800 text-white">Anti-Hapus</span>
-          </div>
-          <p class="text-[10.5px] text-slate-500">Setiap aksi tombol tercatat dengan waktu server asli (<code>now()</code>) dan identitas akun terverifikasi.</p>
-          <div id="audit-log-list" class="divide-y divide-slate-100 max-h-60 overflow-y-auto text-[11px]"></div>
-        </div>
-      </section>
-
-      <!-- 7. TAB PENGATURAN MANAJEMEN (dikelompokkan & dirapikan) -->
-      <section id="tab-master" class="page-section hidden space-y-5">
-
-        <!-- GRUP 1: Akses, Persetujuan & Perangkat -->
-        <div class="space-y-2.5">
-          <h2 class="settings-section-title"><i data-lucide="shield-check"></i> Akses, Persetujuan &amp; Perangkat</h2>
-          <div id="approval-mode-config-card"></div>
-
-          <!-- PENGATURAN HAK AKSES TIAP ROLE (MANAJEMEN) -->
-          <div id="role-permissions-config-card"></div>
-
-          <!-- STATUS NOTIFIKASI PERANGKAT -->
-          <div class="glass-card rounded-3xl p-4 sm:p-5 shadow-sm space-y-2.5 border border-slate-200">
-            <div class="flex items-center gap-2.5">
-              <div class="w-8 h-8 rounded-xl bg-slate-100 text-slate-600 flex items-center justify-center shrink-0"><i data-lucide="bell" class="w-4 h-4"></i></div>
-              <div>
-                <span class="text-[9.5px] font-extrabold uppercase tracking-wider text-slate-500">Suara &amp; Push</span>
-                <h3 class="text-sm font-extrabold text-slate-900 leading-tight">Notifikasi Perangkat &amp; Suara</h3>
-              </div>
-            </div>
-            <p id="notif-status-label" class="text-[11px] text-slate-600 font-semibold">Memeriksa izin notifikasi...</p>
-            <p id="push-status-label" class="hidden text-[10.5px] text-emerald-700 font-bold"></p>
-
-            <!-- Kontrol Suara TTS & Nada -->
-            <div class="space-y-2.5 rounded-2xl bg-slate-50 border border-slate-200 p-3">
-              <label class="flex items-center justify-between gap-2 text-xs font-bold text-slate-700 cursor-pointer">
-                <span class="flex items-center gap-1.5"><i data-lucide="volume-2" class="w-3.5 h-3.5 text-teal-600"></i> Suara pembacaan isi notifikasi (TTS)</span>
-                <input type="checkbox" id="setting-tts-enabled" checked class="w-4 h-4 accent-teal-600" onchange="saveNotificationSettings()" />
-              </label>
-              <label class="flex items-center justify-between gap-2 text-xs font-bold text-slate-700 cursor-pointer">
-                <span class="flex items-center gap-1.5"><i data-lucide="bell-ring" class="w-3.5 h-3.5 text-amber-600"></i> Nada lonceng sebelum suara</span>
-                <input type="checkbox" id="setting-chime-enabled" checked class="w-4 h-4 accent-amber-500" onchange="saveNotificationSettings()" />
-              </label>
-              <div>
-                <div class="flex items-center justify-between text-xs font-bold text-slate-700 mb-1">
-                  <span class="flex items-center gap-1.5"><i data-lucide="gauge" class="w-3.5 h-3.5 text-slate-500"></i> Kecepatan bicara TTS</span>
-                  <span id="tts-rate-label" class="text-[10px] font-extrabold text-teal-700 bg-teal-50 px-2 py-0.5 rounded-full">1.00×</span>
-                </div>
-                <input type="range" id="setting-tts-rate" min="0.7" max="1.2" step="0.05" value="1" class="w-full accent-teal-600" oninput="updateTtsRateLabel()" onchange="saveNotificationSettings()" />
-                <div class="flex justify-between text-[9px] font-bold text-slate-400"><span>Lambat</span><span>Normal</span><span>Cepat</span></div>
-              </div>
-            </div>
-
-            <div class="grid grid-cols-1 sm:grid-cols-3 gap-2 pt-1">
-              <button type="button" id="btn-enable-notif-settings" onclick="requestNativeNotificationPermission()" class="flex items-center justify-center gap-1.5 px-3 py-2 bg-teal-600 hover:bg-teal-700 text-white rounded-xl text-[11px] font-extrabold"><i data-lucide="bell-ring" class="w-3.5 h-3.5"></i> Aktifkan Notifikasi</button>
-              <button type="button" onclick="enableBackgroundPush()" class="flex items-center justify-center gap-1.5 px-3 py-2 bg-indigo-600 hover:bg-indigo-700 text-white rounded-xl text-[11px] font-extrabold"><i data-lucide="radio" class="w-3.5 h-3.5"></i> Sinkron Push Latar</button>
-              <button type="button" onclick="testNotificationAlert()" class="flex items-center justify-center gap-1.5 px-3 py-2 bg-slate-800 hover:bg-slate-700 text-white rounded-xl text-[11px] font-extrabold"><i data-lucide="volume-2" class="w-3.5 h-3.5"></i> Tes Suara Role Ini</button>
-            </div>
-          </div>
-        </div>
-
-        <!-- GRUP 2: Akun Pengguna & Data Kamar -->
-        <div class="space-y-2.5">
-          <h2 class="settings-section-title"><i data-lucide="users"></i> Akun Pengguna &amp; Data Kamar</h2>
-
-        <!-- MANAJEMEN AKUN PENGGUNA -->
-        <div id="user-management-card" class="glass-card rounded-3xl p-4 sm:p-5 shadow-sm space-y-3 border border-indigo-200">
-          <div class="flex items-center gap-2.5">
-            <div class="w-8 h-8 rounded-xl bg-indigo-50 text-indigo-600 flex items-center justify-center shrink-0"><i data-lucide="user-plus" class="w-4 h-4"></i></div>
-            <div class="min-w-0">
-              <span class="text-[9.5px] font-extrabold uppercase tracking-wider text-indigo-600">Keamanan &amp; Akun</span>
-              <h3 class="text-sm font-extrabold text-slate-900 leading-tight">Kelola Akun &amp; Role Pengguna</h3>
-            </div>
-          </div>
-          <form id="form-add-user" class="space-y-2.5">
-            <input type="hidden" id="edit-user-id" />
-            <div class="grid grid-cols-1 sm:grid-cols-2 gap-2">
-              <input type="text" id="new-user-fullname" required maxlength="60" placeholder="Nama Lengkap Pegawai" class="px-3 py-2 rounded-xl bg-slate-50 border border-slate-200 text-xs font-bold outline-none focus:border-indigo-400" />
-              <input type="text" id="new-user-username" required maxlength="35" placeholder="Username login" class="px-3 py-2 rounded-xl bg-slate-50 border border-slate-200 text-xs font-bold outline-none focus:border-indigo-400" />
-            </div>
-            <div class="grid grid-cols-1 sm:grid-cols-2 gap-2">
-              <input type="password" id="new-user-password" required maxlength="64" placeholder="Password (min. 6 karakter)" class="px-3 py-2 rounded-xl bg-slate-50 border border-slate-200 text-xs font-bold outline-none focus:border-indigo-400" />
-              <select id="new-user-role" class="px-3 py-2 rounded-xl bg-slate-50 border border-slate-200 text-xs font-bold outline-none focus:border-indigo-400">
-                <option value="petugas">Role: Petugas Kebersihan</option>
-                <option value="teknisi">Role: Teknisi Perbaikan</option>
-                <option value="perawat">Role: Perawat (Nurse Station)</option>
-                <option value="dapur">Role: Petugas Dapur / Penyaji Makanan</option>
-                <option value="security">Role: Security / Keamanan</option>
-                <option value="manajemen">Role: Manajemen</option>
-              </select>
-            </div>
-            <button type="submit" id="btn-save-user" class="w-full py-2.5 bg-indigo-600 hover:bg-indigo-700 active:scale-[0.99] text-white rounded-xl text-xs font-extrabold flex items-center justify-center gap-1.5 shadow-sm transition">
-              <i data-lucide="plus" class="w-3.5 h-3.5"></i> Tambah Akun
-            </button>
-            <div id="form-user-error" class="hidden text-[10.5px] font-bold text-rose-600 bg-rose-50 border border-rose-100 rounded-xl p-2 leading-snug"></div>
-              <div id="form-user-success" class="hidden text-[10.5px] font-bold text-emerald-700 bg-emerald-50 border border-emerald-200 rounded-xl p-2 leading-snug"></div>
-          </form>
-          <div id="master-user-list" class="space-y-1.5 pt-1.5"></div>
-        </div>
-
-        <!-- MASTER UNIT KAMAR -->
-        <div class="glass-card rounded-3xl p-4 sm:p-5 shadow-sm space-y-3">
-          <div class="flex items-center gap-2.5">
-            <div class="w-8 h-8 rounded-xl bg-teal-50 text-teal-600 flex items-center justify-center shrink-0"><i data-lucide="bed-double" class="w-4 h-4"></i></div>
-            <div class="min-w-0">
-              <span class="text-[9.5px] font-extrabold uppercase tracking-wider text-teal-600">Data Master</span>
-              <h3 class="text-sm font-extrabold text-slate-900 leading-tight">Kelola Unit Kamar</h3>
-            </div>
-          </div>
-          <form id="form-add-unit" class="space-y-2">
-            <input type="hidden" id="edit-unit-id" />
-            <div class="grid grid-cols-3 gap-2">
-              <input type="text" id="unit-code" required maxlength="20" placeholder="Kode (K-201)" class="px-3 py-2 rounded-xl bg-slate-50 border border-slate-200 text-xs font-bold outline-none focus:border-teal-400" />
-              <input type="text" id="unit-name" required maxlength="50" placeholder="Nama Kamar" class="px-3 py-2 rounded-xl bg-slate-50 border border-slate-200 text-xs font-bold outline-none focus:border-teal-400" />
-              <input type="text" id="unit-floor" maxlength="25" placeholder="Lantai 2" class="px-3 py-2 rounded-xl bg-slate-50 border border-slate-200 text-xs font-bold outline-none focus:border-teal-400" />
-            </div>
-            <button type="submit" id="btn-save-unit" class="w-full py-2.5 bg-teal-600 hover:bg-teal-700 active:scale-[0.99] text-white rounded-xl text-xs font-extrabold flex items-center justify-center gap-1.5 shadow-sm transition">
-              <i data-lucide="plus" class="w-3.5 h-3.5"></i> Simpan Unit Kamar
-            </button>
-          </form>
-          <div id="master-unit-list" class="space-y-1.5 pt-1.5"></div>
+        <div class="col-span-2 sm:col-span-1 bg-rose-50 p-3 rounded-xl border border-rose-200 shadow-sm">
+          <p class="text-[11px] font-semibold text-rose-700 uppercase">Kotor / Terisi / Maint.</p>
+          <p id="stat-dirty" class="text-2xl font-extrabold text-rose-700 mt-0.5">0</p>
         </div>
       </div>
 
-        <!-- GRUP 3: Shift & Ceklis Operasional -->
-        <div class="space-y-2.5">
-          <h2 class="settings-section-title"><i data-lucide="clipboard-list"></i> Shift &amp; Ceklis Operasional</h2>
+      <!-- Navigation Tabs -->
+      <nav class="flex gap-1.5 overflow-x-auto pb-1 border-b border-slate-200" aria-label="Menu Utama">
+        <button type="button" data-tab="rooms" class="nav-tab active px-3.5 py-2 rounded-t-xl text-xs sm:text-sm font-semibold whitespace-nowrap bg-teal-700 text-white">
+          🏥 Monitoring Kamar
+        </button>
+        <button type="button" data-tab="audit" class="nav-tab px-3.5 py-2 rounded-t-xl text-xs sm:text-sm font-semibold whitespace-nowrap bg-white text-slate-600 hover:bg-slate-100 border border-b-0 border-slate-200">
+          🛡️ Log Audit Permanen
+        </button>
+        <button type="button" data-tab="analytics" id="nav-tab-analytics" class="nav-tab px-3.5 py-2 rounded-t-xl text-xs sm:text-sm font-semibold whitespace-nowrap bg-white text-slate-600 hover:bg-slate-100 border border-b-0 border-slate-200">
+          📊 Analitik & Laporan
+        </button>
+        <button type="button" data-tab="admin" id="nav-tab-admin" class="hidden nav-tab px-3.5 py-2 rounded-t-xl text-xs sm:text-sm font-semibold whitespace-nowrap bg-white text-slate-600 hover:bg-slate-100 border border-b-0 border-slate-200">
+          ⚙️ Pengaturan & Akun
+        </button>
+      </nav>
 
-          <!-- MASTER SHIFT KERJA -->
-          <div class="glass-card rounded-3xl p-4 sm:p-5 shadow-sm space-y-3">
-            <div class="flex items-center gap-2.5">
-              <div class="w-8 h-8 rounded-xl bg-slate-100 text-slate-600 flex items-center justify-center shrink-0"><i data-lucide="clock" class="w-4 h-4"></i></div>
-              <div>
-                <span class="text-[9.5px] font-extrabold uppercase tracking-wider text-slate-500">Jadwal Petugas</span>
-                <h3 class="text-sm font-extrabold text-slate-900 leading-tight">Kelola Shift Kerja</h3>
-              </div>
-            </div>
-            <form id="form-add-shift" class="space-y-2">
-              <input type="hidden" id="edit-shift-id" />
-              <div class="grid grid-cols-1 sm:grid-cols-2 gap-2">
-                <input type="text" id="shift-name" required maxlength="40" placeholder="Nama Shift (Shift Pagi)" class="px-3 py-2 rounded-xl bg-slate-50 border border-slate-200 text-xs font-bold outline-none focus:border-slate-400" />
-                <input type="text" id="shift-hours" maxlength="30" placeholder="Jam (07:00 - 14:00)" class="px-3 py-2 rounded-xl bg-slate-50 border border-slate-200 text-xs font-bold outline-none focus:border-slate-400" />
-              </div>
-              <button type="submit" id="btn-save-shift" class="w-full py-2.5 bg-slate-800 hover:bg-slate-700 active:scale-[0.99] text-white rounded-xl text-xs font-extrabold flex items-center justify-center gap-1.5 shadow-sm transition">
-                <i data-lucide="plus" class="w-3.5 h-3.5"></i> Simpan Shift
-              </button>
-            </form>
-            <div id="master-shift-list" class="space-y-1.5 pt-1.5"></div>
+      <!-- =====================================================
+           TAB 1: MONITORING KAMAR
+      ====================================================== -->
+      <section id="panel-rooms" class="tab-panel space-y-4">
+        <div id="approval-policy-banner" class="p-3 rounded-xl bg-teal-50 border border-teal-200 flex flex-wrap items-center justify-between gap-2 text-xs text-teal-900">
+          <div class="flex items-center gap-2">
+            <span class="font-bold">Alur Validasi Kesiapan:</span>
+            <span id="policy-summary-text">4 Unit Operasional &rarr; Approval Perawat</span>
+          </div>
+          <span class="text-[11px] text-teal-700">Tervalidasi Supabase Auth &amp; Server RPC</span>
+        </div>
+
+        <!-- Filter & Pencarian -->
+        <div class="bg-white p-3 rounded-xl border border-slate-200 shadow-sm space-y-3">
+          <div class="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+            <input id="search-room" type="search" placeholder="Cari nomor atau nama kamar..."
+              class="sm:col-span-2 px-3.5 py-2 rounded-xl border border-slate-300 text-sm focus:outline-none focus:ring-2 focus:ring-teal-600" />
+            <select id="filter-floor"
+              class="px-3.5 py-2 rounded-xl border border-slate-300 text-sm bg-white focus:outline-none focus:ring-2 focus:ring-teal-600">
+              <option value="ALL">Semua Lantai / Unit</option>
+            </select>
           </div>
 
-          <!-- MASTER ITEM CEKLIS PETUGAS KEBERSIHAN (RESPONSIF TANPA GESER SAMPING) -->
-          <div class="glass-card rounded-3xl p-4 sm:p-5 shadow-sm space-y-3 overflow-hidden">
-            <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
-              <div class="flex items-center gap-2.5 min-w-0">
-                <div class="w-8 h-8 rounded-xl bg-teal-50 text-teal-600 flex items-center justify-center shrink-0"><i data-lucide="sparkles" class="w-4 h-4"></i></div>
-                <div class="min-w-0">
-                  <span class="text-[9.5px] font-extrabold uppercase tracking-wider text-teal-600">Ceklis Kebersihan</span>
-                  <h3 class="text-sm font-extrabold text-slate-900 leading-tight">Checklist Petugas Kebersihan</h3>
-                </div>
-              </div>
-              <div class="flex flex-wrap gap-1 bg-slate-100 p-1 rounded-xl self-start sm:self-auto shrink-0">
-                <button type="button" id="filter-master-item-all" onclick="setMasterItemFilter('all')" class="subtab-btn subtab-btn-active !py-1 !px-2">Semua</button>
-                <button type="button" id="filter-master-item-rutin" onclick="setMasterItemFilter('rutin')" class="subtab-btn !py-1 !px-2">Rutin</button>
-                <button type="button" id="filter-master-item-pulang" onclick="setMasterItemFilter('pulang')" class="subtab-btn !py-1 !px-2">Pulang</button>
-              </div>
-            </div>
-            <form id="form-add-item" class="space-y-2.5">
-              <input type="hidden" id="edit-item-id" />
-              <input type="text" id="item-name" required maxlength="100" placeholder="Nama item pengecekan kebersihan..." class="w-full px-3 py-2 rounded-xl bg-slate-50 border border-slate-200 text-xs font-bold outline-none focus:border-teal-400" />
-              <div class="grid grid-cols-1 sm:grid-cols-2 gap-2">
-                <label class="block min-w-0">
-                  <span class="block text-[9.5px] font-extrabold text-slate-500 mb-0.5">Jenis Ceklis</span>
-                  <select id="item-cleaning-type" class="w-full px-3 py-2 rounded-xl bg-slate-50 border border-slate-200 text-xs font-bold outline-none focus:border-teal-400">
-                    <option value="rutin">Rutin / Standar</option>
-                    <option value="pulang">Pasien Pulang</option>
-                  </select>
-                </label>
-                <label class="block min-w-0">
-                  <span class="block text-[9.5px] font-extrabold text-slate-500 mb-0.5">Area Kamar</span>
-                  <select id="item-category" class="w-full px-3 py-2 rounded-xl bg-slate-50 border border-slate-200 text-xs font-bold outline-none focus:border-teal-400">
-                    <option value="Kamar">Kamar</option>
-                    <option value="Toilet">Toilet</option>
-                    <option value="Linen">Linen &amp; Bed</option>
-                    <option value="Sanitasi">Sanitasi</option>
-                  </select>
-                </label>
-              </div>
-              <label class="flex items-center gap-2 text-xs font-semibold text-slate-700"><input type="checkbox" id="item-critical" checked class="accent-teal-600" /> Wajib dicentang sebelum simpan</label>
-              <button type="submit" id="btn-save-item" class="w-full py-2.5 bg-teal-600 hover:bg-teal-700 active:scale-[0.99] text-white rounded-xl text-xs font-extrabold flex items-center justify-center gap-1.5 shadow-sm transition">
-                <i data-lucide="plus" class="w-3.5 h-3.5"></i> Simpan Item Checklist
-              </button>
-            </form>
-            <div id="master-item-list" class="space-y-1.5 pt-1.5"></div>
-          </div>
-
-          <!-- MASTER ITEM CEKLIS KHUSUS TEKNISI (TERPISAH PENUH) -->
-          <div class="glass-card rounded-3xl p-4 sm:p-5 shadow-sm space-y-3 border border-purple-200">
-            <div class="flex items-center gap-2.5">
-              <div class="w-8 h-8 rounded-xl bg-purple-50 text-purple-600 flex items-center justify-center shrink-0"><i data-lucide="wrench" class="w-4 h-4"></i></div>
-              <div class="min-w-0">
-                <span class="text-[9.5px] font-extrabold uppercase tracking-wider text-purple-700">Terpisah dari Kebersihan</span>
-                <h3 class="text-sm font-extrabold text-slate-900 leading-tight">Checklist Khusus Teknisi Kamar</h3>
-              </div>
-            </div>
-            <form id="form-add-tech-item" class="space-y-2.5">
-              <input type="hidden" id="edit-tech-item-id" />
-              <input type="text" id="tech-item-name" required maxlength="100" placeholder="Item ceklis khusus teknisi (misal: Bel Perawat / Nurse Call)..." class="w-full px-3 py-2 rounded-xl bg-slate-50 border border-purple-200 text-xs font-bold outline-none focus:border-purple-400" />
-              <label class="flex items-center gap-2 text-xs font-semibold text-slate-700"><input type="checkbox" id="tech-item-critical" checked class="accent-purple-600" /> Wajib diperiksa teknisi</label>
-              <button type="submit" id="btn-save-tech-item" class="w-full py-2.5 bg-purple-600 hover:bg-purple-700 active:scale-[0.99] text-white rounded-xl text-xs font-extrabold flex items-center justify-center gap-1.5 shadow-sm transition">
-                <i data-lucide="plus" class="w-3.5 h-3.5"></i> Simpan Item Ceklis Teknisi
-              </button>
-            </form>
-            <div id="master-tech-item-list" class="space-y-1.5 pt-1.5"></div>
+          <div id="status-filter-pills" class="flex gap-1.5 overflow-x-auto pb-1">
+            <button type="button" data-status="ALL" class="status-pill px-3 py-1 rounded-full text-xs font-semibold bg-slate-800 text-white whitespace-nowrap">Semua</button>
+            <button type="button" data-status="Kotor" class="status-pill px-3 py-1 rounded-full text-xs font-semibold bg-rose-100 text-rose-800 whitespace-nowrap">Kotor</button>
+            <button type="button" data-status="Proses" class="status-pill px-3 py-1 rounded-full text-xs font-semibold bg-amber-100 text-amber-800 whitespace-nowrap">Proses</button>
+            <button type="button" data-status="Menunggu Approval" class="status-pill px-3 py-1 rounded-full text-xs font-semibold bg-indigo-100 text-indigo-800 whitespace-nowrap">Menunggu Approval</button>
+            <button type="button" data-status="Siap" class="status-pill px-3 py-1 rounded-full text-xs font-semibold bg-emerald-100 text-emerald-800 whitespace-nowrap">Siap</button>
+            <button type="button" data-status="Terisi" class="status-pill px-3 py-1 rounded-full text-xs font-semibold bg-sky-100 text-sky-800 whitespace-nowrap">Terisi</button>
+            <button type="button" data-status="Maintenance" class="status-pill px-3 py-1 rounded-full text-xs font-semibold bg-slate-200 text-slate-800 whitespace-nowrap">Maintenance</button>
           </div>
         </div>
 
-        <!-- GRUP 4: Teknis — Kerusakan & Standar Hasil Perbaikan -->
-        <div class="space-y-2.5">
-          <h2 class="settings-section-title"><i data-lucide="wrench"></i> Teknis: Kerusakan &amp; Standar Perbaikan</h2>
-          <div class="glass-card rounded-3xl p-4 sm:p-5 shadow-sm space-y-4">
+        <!-- Grid Kartu Kamar -->
+        <div id="rooms-grid" class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3.5">
+          <div class="col-span-full text-center py-10 text-slate-400 text-sm">Memuat data kamar...</div>
+        </div>
+      </section>
 
-            <!-- Kategori Kerusakan Teknisi -->
-            <div class="space-y-2.5 rounded-2xl bg-purple-50/50 border border-purple-100 p-3.5">
-              <div class="flex items-center gap-2">
-                <i data-lucide="wrench" class="w-4 h-4 text-purple-600"></i>
-                <h3 class="text-sm font-extrabold text-slate-900">Kategori Kerusakan Teknisi</h3>
-              </div>
-              <form id="form-add-damage-cat" class="space-y-1.5">
-                <input type="hidden" id="edit-damage-cat-id" />
-                <input type="text" id="damage-cat-name" required maxlength="80" placeholder="Contoh: AC &amp; Sirkulasi Udara" class="w-full px-3 py-2 rounded-xl bg-white border border-purple-200 text-xs font-bold outline-none focus:border-purple-400" />
-                <button type="submit" id="btn-save-damage-cat" class="w-full py-2.5 bg-purple-600 hover:bg-purple-700 active:scale-[0.99] text-white rounded-xl text-xs font-extrabold flex items-center justify-center gap-1.5 shadow-sm transition">
-                  <i data-lucide="plus" class="w-3.5 h-3.5"></i> Tambah Kategori
-                </button>
-              </form>
-              <div id="master-damage-cat-list" class="space-y-1.5 pt-1"></div>
-            </div>
+      <!-- =====================================================
+           TAB 2: LOG AUDIT PERMANEN
+      ====================================================== -->
+      <section id="panel-audit" class="tab-panel hidden space-y-4">
+        <div class="bg-white p-4 rounded-xl border border-slate-200 shadow-sm flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <h2 class="font-bold text-slate-800 text-sm sm:text-base">Log Audit Permanen (Immutable Trail)</h2>
+            <p class="text-xs text-slate-500">Setiap perubahan status kamar, approval, login, dan pengaturan terekam permanen di server.</p>
+          </div>
+          <div class="flex items-center gap-2 w-full sm:w-auto">
+            <input id="search-audit" type="search" placeholder="Filter kamar / petugas / aksi..."
+              class="flex-1 sm:w-64 px-3 py-2 rounded-xl border border-slate-300 text-xs focus:outline-none focus:ring-2 focus:ring-teal-600" />
+            <button type="button" id="btn-export-audit-csv"
+              class="px-3 py-2 rounded-xl bg-slate-800 hover:bg-slate-900 text-white text-xs font-semibold whitespace-nowrap">
+              Ekspor CSV
+            </button>
+          </div>
+        </div>
 
-            <!-- Ceklis Standar Hasil Perbaikan -->
-            <div class="space-y-2.5 rounded-2xl bg-amber-50/50 border border-amber-100 p-3.5">
-              <div class="flex items-center gap-2">
-                <i data-lucide="clipboard-check" class="w-4 h-4 text-amber-600"></i>
-                <h3 class="text-sm font-extrabold text-slate-900">Ceklis Standar Hasil Perbaikan</h3>
-              </div>
-              <form id="form-add-fix-cat" class="space-y-1.5">
-                <input type="hidden" id="edit-fix-cat-id" />
-                <input type="text" id="fix-cat-name" required maxlength="120" placeholder="Item verifikasi hasil perbaikan..." class="w-full px-3 py-2 rounded-xl bg-white border border-amber-200 text-xs font-bold outline-none focus:border-amber-400" />
-                <button type="submit" id="btn-save-fix-cat" class="w-full py-2.5 bg-amber-600 hover:bg-amber-700 active:scale-[0.99] text-white rounded-xl text-xs font-extrabold flex items-center justify-center gap-1.5 shadow-sm transition">
-                  <i data-lucide="plus" class="w-3.5 h-3.5"></i> Tambah Item Ceklis
-                </button>
-              </form>
-              <div id="master-fix-cat-list" class="space-y-1.5 pt-1"></div>
+        <div class="bg-white rounded-xl border border-slate-200 shadow-sm overflow-hidden">
+          <div class="overflow-x-auto">
+            <table class="w-full text-left border-collapse text-xs">
+              <thead>
+                <tr class="bg-slate-100 text-slate-700 border-b border-slate-200 uppercase text-[11px]">
+                  <th class="py-3 px-3.5 font-bold">Waktu</th>
+                  <th class="py-3 px-3.5 font-bold">Kamar</th>
+                  <th class="py-3 px-3.5 font-bold">Petugas &amp; Role</th>
+                  <th class="py-3 px-3.5 font-bold">Aksi &amp; Transisi</th>
+                  <th class="py-3 px-3.5 font-bold">Keterangan</th>
+                </tr>
+              </thead>
+              <tbody id="audit-table-body" class="divide-y divide-slate-100">
+                <tr><td colspan="5" class="py-8 text-center text-slate-400">Belum ada catatan audit.</td></tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
+      </section>
+
+      <!-- =====================================================
+           TAB 3: ANALITIK & LAPORAN PDF/CSV
+      ====================================================== -->
+      <section id="panel-analytics" class="tab-panel hidden space-y-4">
+        <div class="bg-white p-4 rounded-xl border border-slate-200 shadow-sm flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <h2 class="font-bold text-slate-800 text-sm sm:text-base">Analitik Kinerja &amp; Laporan Kesiapan Kamar</h2>
+            <p class="text-xs text-slate-500">Ringkasan kinerja unit dan ekspor dokumen resmi RS Khusus Bedah SS Medika.</p>
+          </div>
+          <div class="flex flex-wrap gap-2">
+            <button type="button" id="btn-export-pdf"
+              class="px-3.5 py-2 rounded-xl bg-rose-700 hover:bg-rose-800 text-white text-xs font-semibold shadow-sm flex items-center gap-1.5">
+              📄 Download Laporan PDF
+            </button>
+            <button type="button" id="btn-export-csv"
+              class="px-3.5 py-2 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white text-xs font-semibold shadow-sm flex items-center gap-1.5">
+              📑 Download Laporan CSV
+            </button>
+          </div>
+        </div>
+
+        <div class="grid grid-cols-1 lg:grid-cols-2 gap-4">
+          <div class="bg-white p-4 rounded-xl border border-slate-200 shadow-sm">
+            <h3 class="font-bold text-xs uppercase tracking-wider text-slate-600 mb-3">Distribusi Status Kamar Saat Ini</h3>
+            <div class="h-64 flex items-center justify-center">
+              <canvas id="chart-room-status"></canvas>
             </div>
+          </div>
+
+          <div class="bg-white p-4 rounded-xl border border-slate-200 shadow-sm">
+            <h3 class="font-bold text-xs uppercase tracking-wider text-slate-600 mb-3">Aktivitas Penyelesaian Tugas per Role</h3>
+            <div class="h-64 flex items-center justify-center">
+              <canvas id="chart-role-performance"></canvas>
+            </div>
+          </div>
+        </div>
+
+        <div class="bg-white rounded-xl border border-slate-200 shadow-sm overflow-hidden">
+          <div class="px-4 py-3 border-b border-slate-200 bg-slate-50">
+            <h3 class="font-bold text-xs uppercase tracking-wider text-slate-700">Rekapitulasi Aktivitas Petugas (Dari Log Audit)</h3>
+          </div>
+          <div class="overflow-x-auto">
+            <table class="w-full text-left border-collapse text-xs">
+              <thead>
+                <tr class="bg-slate-100 text-slate-700 border-b border-slate-200 uppercase text-[11px]">
+                  <th class="py-2.5 px-4 font-bold">Nama Petugas</th>
+                  <th class="py-2.5 px-4 font-bold">Role</th>
+                  <th class="py-2.5 px-4 font-bold">Total Aksi</th>
+                  <th class="py-2.5 px-4 font-bold">Aktivitas Terakhir</th>
+                </tr>
+              </thead>
+              <tbody id="analytics-table-body" class="divide-y divide-slate-100"></tbody>
+            </table>
+          </div>
+        </div>
+      </section>
+
+      <!-- =====================================================
+           TAB 4: PENGATURAN & MANAJEMEN AKUN (KHUSUS MANAJEMEN)
+      ====================================================== -->
+      <section id="panel-admin" class="tab-panel hidden space-y-4">
+
+        <!-- Sakelar Approval Ganda -->
+        <div class="bg-white p-4 rounded-xl border border-slate-200 shadow-sm space-y-4">
+          <div>
+            <h2 class="font-bold text-slate-800 text-sm sm:text-base">Sakelar Approval Ganda (Workflow Control)</h2>
+            <p class="text-xs text-slate-500">Atur lapisan persetujuan wajib setelah 4 unit (Kebersihan, Teknisi, Dapur, Security) menyelesaikan tugasnya.</p>
+          </div>
+
+          <div class="grid grid-cols-1 md:grid-cols-2 gap-3">
+            <label class="flex items-center justify-between p-3.5 rounded-xl border border-slate-200 bg-slate-50 cursor-pointer">
+              <div class="pr-3">
+                <p class="font-bold text-sm text-slate-800">1. Wajib Approval Perawat</p>
+                <p class="text-xs text-slate-500 mt-0.5">Perawat harus memvalidasi kesiapan klinis kamar sebelum status menjadi Siap.</p>
+              </div>
+              <input type="checkbox" id="switch-nurse-approval" class="w-5 h-5 accent-teal-700 rounded cursor-pointer" />
+            </label>
+
+            <label class="flex items-center justify-between p-3.5 rounded-xl border border-slate-200 bg-slate-50 cursor-pointer">
+              <div class="pr-3">
+                <p class="font-bold text-sm text-slate-800">2. Wajib Approval Manajemen</p>
+                <p class="text-xs text-slate-500 mt-0.5">Manajemen memberikan persetujuan akhir (dual-approval) sebelum kamar Siap.</p>
+              </div>
+              <input type="checkbox" id="switch-mgmt-approval" class="w-5 h-5 accent-teal-700 rounded cursor-pointer" />
+            </label>
+          </div>
+        </div>
+
+        <!-- Accordion Tambah Kamar -->
+        <details class="bg-white rounded-xl border border-slate-200 shadow-sm overflow-hidden">
+          <summary class="px-4 py-3.5 font-bold text-sm text-slate-800 cursor-pointer flex items-center justify-between bg-slate-50 hover:bg-slate-100">
+            <span>➕ Tambah Master Kamar Baru</span>
+            <span class="text-xs text-teal-700 font-semibold">Buka / Tutup</span>
+          </summary>
+          <form id="form-add-room" class="p-4 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3 border-t border-slate-200">
+            <input id="new-room-number" type="text" required placeholder="No. Kamar (mis: 305)"
+              class="px-3 py-2 rounded-xl border border-slate-300 text-xs" />
+            <input id="new-room-name" type="text" required placeholder="Nama Kamar (mis: Suite Bougenville)"
+              class="px-3 py-2 rounded-xl border border-slate-300 text-xs" />
+            <input id="new-room-floor" type="text" required placeholder="Lantai/Unit (mis: Lantai 3)"
+              class="px-3 py-2 rounded-xl border border-slate-300 text-xs" />
+            <input id="new-room-class" type="text" required placeholder="Kelas (mis: VVIP / Kelas I)"
+              class="px-3 py-2 rounded-xl border border-slate-300 text-xs" />
+            <button type="submit" class="px-4 py-2 rounded-xl bg-teal-700 hover:bg-teal-800 text-white text-xs font-semibold">
+              Simpan Kamar
+            </button>
+          </form>
+        </details>
+
+        <!-- Manajemen Akun Petugas -->
+        <div class="bg-white p-4 rounded-xl border border-slate-200 shadow-sm space-y-4">
+          <div>
+            <h2 class="font-bold text-slate-800 text-sm sm:text-base">Manajemen Akun Petugas (Supabase Auth)</h2>
+            <p class="text-xs text-slate-500">Akun tersimpan terenkripsi di Supabase Auth (<code class="text-teal-700">username@ssmedika.local</code>) dan profil peran di <code class="text-teal-700">app_users</code>.</p>
+          </div>
+
+          <form id="form-create-user" class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-2.5 p-3 rounded-xl bg-slate-50 border border-slate-200">
+            <input id="new-user-username" type="text" required placeholder="Username baru"
+              class="px-3 py-2 rounded-xl border border-slate-300 text-xs bg-white" />
+            <input id="new-user-fullname" type="text" required placeholder="Nama Lengkap & Gelar"
+              class="px-3 py-2 rounded-xl border border-slate-300 text-xs bg-white" />
+            <select id="new-user-role" required class="px-3 py-2 rounded-xl border border-slate-300 text-xs bg-white">
+              <option value="Perawat">Perawat</option>
+              <option value="Petugas Kebersihan">Petugas Kebersihan</option>
+              <option value="Teknisi">Teknisi</option>
+              <option value="Dapur">Dapur</option>
+              <option value="Security">Security</option>
+              <option value="Manajemen">Manajemen</option>
+            </select>
+            <input id="new-user-password" type="password" required minlength="6" placeholder="Password (min. 6 karakter)"
+              class="px-3 py-2 rounded-xl border border-slate-300 text-xs bg-white" />
+            <button type="submit" class="px-4 py-2 rounded-xl bg-teal-700 hover:bg-teal-800 text-white text-xs font-semibold">
+              + Buat Akun
+            </button>
+          </form>
+
+          <div class="overflow-x-auto">
+            <table class="w-full text-left border-collapse text-xs">
+              <thead>
+                <tr class="bg-slate-100 text-slate-700 border-b border-slate-200 uppercase text-[11px]">
+                  <th class="py-2.5 px-3 font-bold">Username</th>
+                  <th class="py-2.5 px-3 font-bold">Nama Lengkap</th>
+                  <th class="py-2.5 px-3 font-bold">Role</th>
+                  <th class="py-2.5 px-3 font-bold">Status</th>
+                  <th class="py-2.5 px-3 font-bold text-right">Aksi</th>
+                </tr>
+              </thead>
+              <tbody id="users-table-body" class="divide-y divide-slate-100"></tbody>
+            </table>
           </div>
         </div>
       </section>
     </main>
-
-    <!-- ==================== BOTTOM NAVIGATION (RINGKAS) ==================== -->
-    <nav id="bottom-nav-bar" class="fixed bottom-0 left-0 right-0 z-30 bg-white/95 backdrop-blur-md border-t border-slate-200 px-1.5 pt-1 shadow-lg">
-      <div id="bottom-nav-grid" class="max-w-2xl mx-auto grid grid-cols-5 gap-1">
-        <button type="button" id="nav-item-dashboard" data-tab="dashboard" onclick="switchTab('dashboard')" class="nav-btn flex flex-col items-center justify-center py-1.5 px-0.5 rounded-xl text-slate-500">
-          <i data-lucide="layout-grid" class="w-4 h-4 mb-0.5"></i>
-          <span class="text-[9px] font-extrabold leading-tight">Dasbor</span>
-        </button>
-        <button type="button" id="nav-item-inspect" data-tab="inspect" onclick="switchTab('inspect')" class="nav-btn flex flex-col items-center justify-center py-1.5 px-0.5 rounded-xl text-slate-500">
-          <i data-lucide="clipboard-check" class="w-4 h-4 mb-0.5"></i>
-          <span class="text-[9px] font-extrabold leading-tight">Cek Kamar</span>
-        </button>
-        <button type="button" id="nav-item-dapur" data-tab="dapur" onclick="switchTab('dapur')" class="nav-btn hidden flex flex-col items-center justify-center py-1.5 px-0.5 rounded-xl text-slate-500 relative">
-          <i data-lucide="utensils" class="w-4 h-4 mb-0.5"></i>
-          <span class="text-[9px] font-extrabold leading-tight">Dapur</span>
-          <span id="dapur-nav-badge" class="hidden absolute top-1 right-2 w-2 h-2 rounded-full bg-amber-500"></span>
-        </button>
-        <button type="button" id="nav-item-security" data-tab="security" onclick="switchTab('security')" class="nav-btn hidden flex flex-col items-center justify-center py-1.5 px-0.5 rounded-xl text-slate-500">
-          <i data-lucide="shield" class="w-4 h-4 mb-0.5"></i>
-          <span class="text-[9px] font-extrabold leading-tight">Security</span>
-        </button>
-        <button type="button" data-tab="analytics" onclick="switchTab('analytics')" class="nav-btn flex flex-col items-center justify-center py-1.5 px-0.5 rounded-xl text-slate-500">
-          <i data-lucide="bar-chart-3" class="w-4 h-4 mb-0.5"></i>
-          <span class="text-[9px] font-extrabold leading-tight">Analitik</span>
-        </button>
-        <button type="button" id="nav-item-master" data-tab="master" onclick="switchTab('master')" class="nav-btn flex flex-col items-center justify-center py-1.5 px-0.5 rounded-xl text-slate-500">
-          <i data-lucide="settings" class="w-4 h-4 mb-0.5"></i>
-          <span class="text-[9px] font-extrabold leading-tight">Pengaturan</span>
-        </button>
-      </div>
-    </nav>
   </div>
 
-  <!-- ==================== MODALS ==================== -->
-
-  <!-- MODAL AKSI PERAWAT -->
-  <div id="modal-nurse-action" class="hidden fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-xs flex items-end sm:items-center justify-center p-3">
-    <div class="bg-white w-full max-w-md rounded-3xl p-5 shadow-2xl space-y-4">
-      <div class="flex items-center justify-between">
-        <div class="flex items-center gap-2.5">
-          <div id="nurse-modal-icon-wrap" class="w-9 h-9 rounded-xl bg-sky-100 text-sky-700 flex items-center justify-center">
-            <i data-lucide="bed-double" class="w-5 h-5"></i>
-          </div>
-          <div>
-            <h3 id="nurse-modal-title" class="text-sm font-extrabold text-slate-900">Permintaan Kamar</h3>
-            <p id="nurse-modal-subtitle" class="text-xs font-bold text-teal-700">Kamar</p>
-          </div>
-        </div>
-        <button type="button" onclick="closeActiveModal('modal-nurse-action')" class="p-1.5 rounded-lg bg-slate-100 text-slate-500"><i data-lucide="x" class="w-4 h-4"></i></button>
+  <!-- =========================================================
+       3. MODAL KONFIGURASI SUPABASE (MOBILE-FRIENDLY)
+  ========================================================== -->
+  <div id="config-modal" class="hidden fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-4">
+    <div class="bg-white w-full max-w-md rounded-2xl shadow-2xl border border-slate-200 overflow-hidden">
+      <div class="px-5 py-4 bg-slate-800 text-white flex items-center justify-between">
+        <h3 class="font-bold text-sm">Konfigurasi Koneksi Supabase</h3>
+        <button type="button" id="btn-close-config" class="text-slate-300 hover:text-white text-lg leading-none">&times;</button>
       </div>
-
-      <input type="hidden" id="nurse-modal-unit-id" />
-      <input type="hidden" id="nurse-modal-unit-name" />
-      <input type="hidden" id="nurse-modal-action-type" />
-
-      <div id="nurse-tech-category-wrap" class="hidden">
-        <label class="block text-[11px] font-extrabold text-slate-700 mb-1">Kategori Kerusakan *</label>
-        <select id="nurse-tech-category" class="w-full px-3 py-2.5 rounded-xl bg-slate-50 border border-slate-200 text-xs font-bold"></select>
-      </div>
-
-      <div>
-        <label id="nurse-modal-desc-label" class="block text-[11px] font-extrabold text-slate-700 mb-1">Keterangan / Tambahan</label>
-        <textarea id="nurse-modal-desc" rows="2" maxlength="250" class="w-full px-3 py-2.5 rounded-xl bg-slate-50 border border-slate-200 text-xs outline-none focus:border-teal-500"></textarea>
-        <p id="nurse-modal-hint" class="text-[10.5px] text-slate-500 mt-1"></p>
-      </div>
-
-      <div class="grid grid-cols-2 gap-2">
-        <button type="button" onclick="closeActiveModal('modal-nurse-action')" class="py-2.5 bg-slate-100 text-slate-700 rounded-xl text-xs font-extrabold">Batal</button>
-        <button type="button" id="btn-submit-nurse-modal" onclick="submitNurseModalAction()" class="py-2.5 bg-sky-600 text-white rounded-xl text-xs font-extrabold">Kirim</button>
-      </div>
-    </div>
-  </div>
-
-  <!-- MODAL PEMBERITAHUAN DAPUR (PERAWAT -> DAPUR) -->
-  <div id="modal-dapur-info" class="hidden fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-xs flex items-end sm:items-center justify-center p-3">
-    <div class="bg-white w-full max-w-md rounded-3xl p-5 shadow-2xl space-y-4">
-      <div class="flex items-center justify-between">
-        <div class="flex items-center gap-2.5">
-          <div class="w-9 h-9 rounded-xl bg-amber-100 text-amber-700 flex items-center justify-center">
-            <i data-lucide="utensils" class="w-5 h-5"></i>
-          </div>
-          <div>
-            <h3 class="text-sm font-extrabold text-slate-900">Pemberitahuan Bagian Dapur</h3>
-            <p id="dapur-modal-subtitle" class="text-xs font-bold text-amber-700">Kamar</p>
-          </div>
-        </div>
-        <button type="button" onclick="closeActiveModal('modal-dapur-info')" class="p-1.5 rounded-lg bg-slate-100 text-slate-500"><i data-lucide="x" class="w-4 h-4"></i></button>
-      </div>
-
-      <input type="hidden" id="dapur-modal-unit-id" />
-      <input type="hidden" id="dapur-modal-unit-name" />
-
-      <div class="space-y-3">
+      <form id="config-form" class="p-5 space-y-3.5">
+        <p class="text-xs text-slate-600">Masukkan Project URL dan Anon Public Key dari Dashboard Supabase Anda (Settings &rarr; API).</p>
         <div>
-          <label class="block text-[11px] font-extrabold text-slate-700 mb-1">Jam Pasien Mulai Masuk Kamar *</label>
-          <input type="time" id="dapur-modal-arrival-time" required class="w-full px-3.5 py-2.5 rounded-xl bg-slate-50 border border-amber-300 text-sm font-extrabold text-slate-900 outline-none focus:border-amber-500" />
+          <label class="block text-xs font-semibold text-slate-700 mb-1">Supabase Project URL</label>
+          <input id="cfg-supabase-url" type="url" required placeholder="https://xxxxxxxxxxxx.supabase.co"
+            class="w-full px-3 py-2 rounded-xl border border-slate-300 text-xs" />
         </div>
         <div>
-          <label class="block text-[11px] font-extrabold text-slate-700 mb-1">Catatan Diet / Keterangan Gizi (Opsional)</label>
-          <input type="text" id="dapur-modal-diet-note" maxlength="160" placeholder="Contoh: Pasien post-op puasa s/d pukul 16.00 / Diet lunak..." class="w-full px-3 py-2.5 rounded-xl bg-slate-50 border border-slate-200 text-xs text-slate-800 outline-none focus:border-amber-500" />
+          <label class="block text-xs font-semibold text-slate-700 mb-1">Supabase Anon Key</label>
+          <textarea id="cfg-supabase-key" rows="3" required placeholder="eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9..."
+            class="w-full px-3 py-2 rounded-xl border border-slate-300 text-xs font-mono"></textarea>
         </div>
-        <p class="text-[10.5px] text-amber-800 bg-amber-50 border border-amber-200 rounded-xl p-2.5">
-          Notifikasi suara akan berbunyi <strong>1 kali</strong> khusus di perangkat <strong>Petugas Dapur / Penyaji Makanan</strong>.
-        </p>
-      </div>
-
-      <div class="grid grid-cols-2 gap-2">
-        <button type="button" onclick="closeActiveModal('modal-dapur-info')" class="py-2.5 bg-slate-100 text-slate-700 rounded-xl text-xs font-extrabold">Batal</button>
-        <button type="button" id="btn-submit-dapur-modal" onclick="submitNurseDapurInfo()" class="py-2.5 bg-amber-600 hover:bg-amber-700 text-white rounded-xl text-xs font-extrabold flex items-center justify-center gap-1.5 shadow-sm">
-          <i data-lucide="send" class="w-3.5 h-3.5"></i> Kirim ke Dapur
-        </button>
-      </div>
-    </div>
-  </div>
-
-  <!-- MODAL NOTIFIKASI -->
-  <div id="modal-notifications" class="hidden fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-xs flex items-end sm:items-center justify-center p-3">
-    <div class="bg-white w-full max-w-md rounded-3xl p-5 shadow-2xl max-h-[82vh] flex flex-col">
-      <div class="flex items-center justify-between pb-3 border-b border-slate-100">
-        <h3 class="text-sm font-extrabold text-slate-900">Riwayat Notifikasi Sistem</h3>
-        <button type="button" onclick="closeActiveModal('modal-notifications')" class="p-1.5 rounded-lg bg-slate-100 text-slate-500"><i data-lucide="x" class="w-4 h-4"></i></button>
-      </div>
-      <div id="notif-drawer-list" class="overflow-y-auto space-y-2 py-3 flex-1"></div>
-    </div>
-  </div>
-
-  <!-- MODAL SHARE WHATSAPP -->
-  <div id="modal-wa-share" class="hidden fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-xs flex items-end sm:items-center justify-center p-3">
-    <div class="bg-white w-full max-w-md rounded-3xl p-5 shadow-2xl space-y-3">
-      <div class="flex items-center justify-between">
-        <h3 class="text-sm font-extrabold text-slate-900">Kirim Laporan via WhatsApp</h3>
-        <button type="button" onclick="closeActiveModal('modal-wa-share')" class="p-1.5 rounded-lg bg-slate-100 text-slate-500"><i data-lucide="x" class="w-4 h-4"></i></button>
-      </div>
-      <input type="tel" id="wa-target-phone" placeholder="Nomor WA tujuan (opsional, contoh: 0812...)" class="w-full px-3 py-2 rounded-xl bg-slate-50 border border-slate-200 text-xs font-bold" />
-      <div class="flex items-center gap-4 text-[11px]">
-        <label class="flex items-center gap-1.5 font-semibold"><input type="checkbox" id="wa-include-checklist" checked onchange="refreshWaPreview()" /> Sertakan Rincian</label>
-        <label class="flex items-center gap-1.5 font-semibold"><input type="checkbox" id="wa-include-link" checked onchange="refreshWaPreview()" /> Sertakan Link Foto</label>
-      </div>
-      <textarea id="wa-message-preview" rows="7" class="w-full p-3 rounded-xl bg-slate-50 border border-slate-200 text-[11px] font-mono"></textarea>
-      <div class="grid grid-cols-2 gap-2">
-        <button type="button" onclick="executeWhatsAppSend(false)" class="py-2.5 bg-teal-600 text-white rounded-xl text-xs font-extrabold">Pilih Kontak WA</button>
-        <button type="button" onclick="executeWhatsAppSend(true)" class="py-2.5 bg-emerald-600 text-white rounded-xl text-xs font-extrabold">Kirim ke Nomor</button>
-      </div>
-    </div>
-  </div>
-
-  <!-- MODAL QR SCANNER -->
-  <div id="modal-qr-scanner" class="hidden fixed inset-0 z-50 bg-slate-900/80 flex items-center justify-center p-4">
-    <div class="bg-white w-full max-w-sm rounded-3xl p-4 space-y-3">
-      <div class="flex items-center justify-between">
-        <h3 class="text-sm font-extrabold text-slate-900">Scan QR Code Kamar</h3>
-        <button type="button" onclick="closeQrScanner()" class="p-1.5 rounded-lg bg-slate-100 text-slate-500"><i data-lucide="x" class="w-4 h-4"></i></button>
-      </div>
-      <div id="qr-reader" class="w-full rounded-2xl overflow-hidden bg-slate-900"></div>
-    </div>
-  </div>
-
-  <!-- MODAL QR PRINT -->
-  <div id="modal-qr-print" class="hidden fixed inset-0 z-50 bg-slate-900/70 flex items-center justify-center p-4">
-    <div class="bg-white w-full max-w-xs rounded-3xl p-5 text-center space-y-3">
-      <h3 id="qr-print-title" class="text-sm font-extrabold text-slate-900">Kamar</h3>
-      <p id="qr-print-code" class="text-xs font-mono text-slate-500">K-01</p>
-      <div id="qr-code-box" class="flex justify-center py-2"></div>
-      <div class="grid grid-cols-2 gap-2">
-        <button type="button" onclick="closeActiveModal('modal-qr-print')" class="py-2 bg-slate-100 rounded-xl text-xs font-extrabold">Tutup</button>
-        <button type="button" onclick="downloadQrImage()" class="py-2 bg-teal-600 text-white rounded-xl text-xs font-extrabold">Unduh QR</button>
-      </div>
-    </div>
-  </div>
-
-  <!-- MODAL ZOOM FOTO -->
-  <div id="modal-photo-zoom" onclick="closeActiveModal('modal-photo-zoom')" class="hidden fixed inset-0 z-50 bg-black/90 flex items-center justify-center p-3">
-    <img id="zoom-photo-img" class="max-w-full max-h-[88vh] rounded-2xl shadow-2xl" />
-  </div>
-
-  <!-- MODAL EDIT DATA MASTER PENGATURAN -->
-  <div id="modal-master-edit" class="hidden fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-xs flex items-end sm:items-center justify-center p-3">
-    <div class="bg-white w-full max-w-md rounded-3xl p-5 shadow-2xl space-y-3.5 max-h-[88vh] overflow-y-auto">
-      <div class="flex items-start justify-between gap-3">
-        <div>
-          <h3 id="master-edit-title" class="text-sm font-extrabold text-slate-900">Edit Data</h3>
-          <p class="text-[11px] text-slate-500 font-semibold">Perbarui data berikut lalu simpan.</p>
-        </div>
-        <button type="button" onclick="closeActiveModal('modal-master-edit')" class="p-1.5 rounded-lg bg-slate-100 text-slate-500 shrink-0"><i data-lucide="x" class="w-4 h-4"></i></button>
-      </div>
-      <form id="form-master-edit" class="space-y-2.5">
-        <input type="hidden" id="master-edit-type" />
-        <input type="hidden" id="master-edit-id" />
-        <div id="master-edit-fields" class="space-y-2.5"></div>
-        <div class="grid grid-cols-2 gap-2 pt-1.5">
-          <button type="button" onclick="closeActiveModal('modal-master-edit')" class="py-2.5 rounded-xl bg-slate-100 text-slate-700 text-xs font-extrabold">Batal</button>
-          <button type="submit" class="py-2.5 rounded-xl bg-teal-600 hover:bg-teal-700 text-white text-xs font-extrabold">Simpan Perubahan</button>
+        <div class="flex justify-end gap-2 pt-2">
+          <button type="button" id="btn-cancel-config" class="px-4 py-2 rounded-xl bg-slate-100 text-slate-700 text-xs font-semibold">Batal</button>
+          <button type="submit" class="px-4 py-2 rounded-xl bg-teal-700 hover:bg-teal-800 text-white text-xs font-semibold">Simpan Koneksi</button>
         </div>
       </form>
     </div>
   </div>
 
-  <!-- MODAL PRATINJAU EXPORT -->
-  <div id="modal-export-preview" class="hidden fixed inset-0 z-50 bg-slate-900/70 flex items-center justify-center p-3">
-    <div class="bg-slate-100 w-full max-w-2xl rounded-3xl p-4 sm:p-5 shadow-2xl max-h-[88vh] flex flex-col space-y-3">
-      <div class="flex items-center justify-between">
-        <div class="flex items-center gap-2.5">
-          <div id="export-preview-icon-wrap" class="w-8 h-8 rounded-xl bg-rose-100 text-rose-700 flex items-center justify-center"></div>
-          <div>
-            <h3 id="export-preview-title" class="text-sm font-extrabold text-slate-900">Pratinjau Laporan</h3>
-            <p id="export-preview-subtitle" class="text-[11px] text-slate-500">Periode</p>
-          </div>
+  <!-- =========================================================
+       4. MODAL RESET PASSWORD USER (MANAJEMEN)
+  ========================================================== -->
+  <div id="reset-pwd-modal" class="hidden fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-4">
+    <div class="bg-white w-full max-w-sm rounded-2xl shadow-2xl border border-slate-200 overflow-hidden">
+      <div class="px-5 py-3.5 bg-slate-800 text-white flex items-center justify-between">
+        <h3 class="font-bold text-sm">Reset Kata Sandi Petugas</h3>
+        <button type="button" id="btn-close-reset-modal" class="text-slate-300 hover:text-white text-lg leading-none">&times;</button>
+      </div>
+      <form id="reset-pwd-form" class="p-5 space-y-3">
+        <input type="hidden" id="reset-target-user-id" />
+        <p class="text-xs text-slate-600">Reset sandi untuk: <strong id="reset-target-username" class="text-slate-900">-</strong></p>
+        <div>
+          <label class="block text-xs font-semibold text-slate-700 mb-1">Kata Sandi Baru (min. 6 karakter)</label>
+          <input id="reset-new-password" type="password" required minlength="6" placeholder="Masukkan kata sandi baru"
+            class="w-full px-3 py-2 rounded-xl border border-slate-300 text-xs" />
         </div>
-        <button type="button" onclick="closeActiveModal('modal-export-preview')" class="p-1.5 rounded-lg bg-white text-slate-500"><i data-lucide="x" class="w-4 h-4"></i></button>
-      </div>
-      <div id="export-preview-body" class="overflow-y-auto flex-1"></div>
-      <div class="flex items-center justify-end gap-2 pt-2 border-t border-slate-200">
-        <button type="button" id="btn-confirm-export-print" onclick="printPreviewDocument()" class="py-2.5 px-3 bg-slate-800 text-white rounded-xl text-xs font-extrabold">Cetak</button>
-        <button type="button" id="btn-confirm-export-download" onclick="confirmDownloadFromPreview()" class="py-2.5 px-4 bg-rose-600 text-white rounded-xl text-xs font-extrabold">Download</button>
-      </div>
+        <div class="flex justify-end gap-2 pt-2">
+          <button type="button" id="btn-cancel-reset-modal" class="px-4 py-2 rounded-xl bg-slate-100 text-slate-700 text-xs font-semibold">Batal</button>
+          <button type="submit" class="px-4 py-2 rounded-xl bg-teal-700 hover:bg-teal-800 text-white text-xs font-semibold">Simpan Sandi</button>
+        </div>
+      </form>
     </div>
   </div>
 
-  <!-- MODAL TENTANG APLIKASI & DOKUMENTASI -->
-  <div id="modal-about" class="hidden fixed inset-0 z-50 bg-slate-900/65 backdrop-blur-xs flex items-end sm:items-center justify-center p-3">
-    <div class="bg-white w-full max-w-lg rounded-3xl p-5 shadow-2xl max-h-[88vh] overflow-y-auto space-y-4">
-      <div class="flex items-start justify-between gap-2 border-b border-slate-100 pb-3">
-        <div class="flex items-center gap-2.5">
-          <div class="w-10 h-10 rounded-2xl bg-gradient-to-br from-teal-600 to-emerald-600 text-white flex items-center justify-center shrink-0 shadow-md">
-            <i data-lucide="hospital" class="w-5 h-5"></i>
-          </div>
-          <div>
-            <span class="text-[9.5px] font-extrabold uppercase tracking-wider text-teal-600">RS Khusus Bedah SS Medika</span>
-            <h3 class="text-sm sm:text-base font-extrabold text-slate-900">Tentang Aplikasi Cek Kesiapan Kamar</h3>
-            <p class="text-[10.5px] text-slate-500">Versi Sistem 9.6 • Enterprise Hospital Operations</p>
-          </div>
-        </div>
-        <button type="button" onclick="closeActiveModal('modal-about')" class="p-1.5 rounded-lg bg-slate-100 text-slate-500"><i data-lucide="x" class="w-4 h-4"></i></button>
-      </div>
-
-      <!-- 1. Fungsi Utama Aplikasi -->
-      <div class="rounded-2xl bg-teal-50/70 border border-teal-200 p-3.5 space-y-1.5">
-        <h4 class="text-xs font-extrabold text-teal-950 flex items-center gap-1.5">
-          <i data-lucide="layers" class="w-4 h-4 text-teal-600"></i> 1. Fungsi Utama Aplikasi
-        </h4>
-        <p class="text-[11px] text-slate-700 leading-relaxed">
-          Platform koordinasi operasional rawat inap terpadu yang menghubungkan <strong>Perawat (Nurse Station)</strong>, <strong>Petugas Kebersihan</strong>, <strong>Teknisi Fasilitas</strong>, <strong>Unit Gizi / Dapur</strong>, <strong>Security</strong>, dan <strong>Manajemen</strong> secara <em>real-time</em> mulai dari proses persiapan kamar pasien baru, pemeliharaan sarana, jadwal penyajian gizi, hingga pembersihan pasca pasien pulang.
-        </p>
-      </div>
-
-      <!-- 2. Keunggulan Sistem -->
-      <div class="rounded-2xl bg-indigo-50/70 border border-indigo-200 p-3.5 space-y-2">
-        <h4 class="text-xs font-extrabold text-indigo-950 flex items-center gap-1.5">
-          <i data-lucide="sparkles" class="w-4 h-4 text-indigo-600"></i> 2. Keunggulan Teknologi &amp; Alur Kerja
-        </h4>
-        <ul class="text-[11px] text-slate-700 space-y-1.5 leading-relaxed list-disc pl-4">
-          <li><strong>Notifikasi Suara Cerdas 1x Tepat Sasaran:</strong> Peringatan suara Bahasa Indonesia otomatis berbunyi 1 kali hanya di perangkat role yang dituju (Kebersihan, Teknisi, Dapur, Perawat, atau Manajemen) tanpa pengulangan spam.</li>
-          <li><strong>Sinkronisasi Ceklis Otomatis:</strong> Memisahkan standar pemeriksaan kebersihan rutin, ceklis khusus pasca pasien pulang, serta ceklis teknis (AC, kelistrikan, air, bed pasien, nurse call, kunci/pintu).</li>
-          <li><strong>Kontrol Approval Ganda &amp; Hak Akses Dinamis:</strong> Manajemen dapat mengatur sakelar persetujuan Perawat &amp; Manajemen secara terpisah serta menyesuaikan hak akses menu tiap role.</li>
-          <li><strong>Keamanan Berlapis &amp; Audit Permanen:</strong> Dilengkapi enkripsi HTTPS/CSP, token sesi acak per shift, validasi hak akses server (RLS/RPC), sanitasi anti-XSS, serta catatan audit permanen berbasis waktu server asli.</li>
-        </ul>
-      </div>
-
-      <!-- 3. Manfaat Operasional Rumah Sakit -->
-      <div class="rounded-2xl bg-emerald-50/70 border border-emerald-200 p-3.5 space-y-2">
-        <h4 class="text-xs font-extrabold text-emerald-950 flex items-center gap-1.5">
-          <i data-lucide="trending-up" class="w-4 h-4 text-emerald-600"></i> 3. Manfaat Operasional bagi Rumah Sakit
-        </h4>
-        <ul class="text-[11px] text-slate-700 space-y-1.5 leading-relaxed list-disc pl-4">
-          <li><strong>Mempercepat Turnaround Time Kamar:</strong> Memangkas waktu tunggu pasien rawat inap melalui koordinasi paralel antara tim kebersihan, teknisi, dan unit gizi.</li>
-          <li><strong>Zero Miskomunikasi Lintas Unit:</strong> Setiap status kamar (Kosong, Proses Disiapkan, Menunggu Approve, Siap Pakai, Maintenance) terpantau akurat di seluruh unit termasuk pos Security.</li>
-          <li><strong>Akuntabilitas &amp; Standar Mutu Akreditasi:</strong> Dokumentasi foto ber-watermark waktu &amp; petugas serta analitik kepatuhan otomatis mendukung audit mutu pelayanan rumah sakit (PDF/Excel).</li>
-        </ul>
-      </div>
-
-      <!-- 4. DOKUMENTASI & PANDUAN PENGGUNAAN (DENGAN INPUT LINK UNTUK MANAJEMEN) -->
-      <div class="rounded-2xl bg-amber-50/80 border border-amber-200 p-3.5 space-y-2.5">
-        <div class="flex items-center justify-between gap-2">
-          <h4 class="text-xs font-extrabold text-amber-950 flex items-center gap-1.5">
-            <i data-lucide="book-open" class="w-4 h-4 text-amber-600"></i> 4. Dokumentasi &amp; Panduan Aplikasi
-          </h4>
-          <span id="doc-link-status-badge" class="text-[9px] font-extrabold px-2 py-0.5 rounded-full bg-slate-200 text-slate-700">Belum Diatur</span>
-        </div>
-
-        <div id="doc-link-viewer-box" class="space-y-2">
-          <p class="text-[11px] text-slate-600">Belum ada tautan dokumentasi yang diterapkan. Manajemen dapat memasukkan link dokumentasi di bawah ini.</p>
-        </div>
-
-        <div id="doc-link-admin-box" class="hidden pt-2.5 border-t border-amber-200/80 space-y-2">
-          <span class="text-[10px] font-extrabold uppercase tracking-wider text-amber-800 block">Pengaturan Link Dokumentasi (Khusus Manajemen)</span>
-          <input type="text" id="about-doc-title-input" maxlength="80" placeholder="Judul Dokumentasi (misal: Buku Panduan &amp; SOP Aplikasi)" class="w-full px-3 py-2 rounded-xl bg-white border border-amber-300 text-xs font-bold text-slate-800 outline-none focus:border-amber-500" />
-          <input type="url" id="about-doc-url-input" maxlength="500" placeholder="Masukkan URL dokumentasi (https://...)" class="w-full px-3 py-2 rounded-xl bg-white border border-amber-300 text-xs font-semibold text-slate-800 outline-none focus:border-amber-500" />
-          <div class="flex items-center gap-2">
-            <button type="button" id="btn-save-doc-link" onclick="saveDocumentationLink()" class="flex-1 py-2 px-3 bg-amber-600 hover:bg-amber-700 text-white rounded-xl text-[11px] font-extrabold flex items-center justify-center gap-1.5 shadow-sm">
-              <i data-lucide="link" class="w-3.5 h-3.5"></i> Simpan Link Dokumentasi
-            </button>
-            <button type="button" id="btn-clear-doc-link" onclick="clearDocumentationLink()" class="hidden py-2 px-2.5 bg-white hover:bg-rose-50 text-rose-600 border border-rose-200 rounded-xl text-[11px] font-extrabold">
-              Hapus
-            </button>
-          </div>
-          <p id="doc-link-feedback" class="hidden text-[10.5px] font-bold"></p>
-        </div>
-      </div>
-
-      <!-- Undangan & Install PWA -->
-      <div id="invite-box-about" class="rounded-2xl bg-slate-50 border border-slate-200 p-3 space-y-2">
-        <span class="text-[10.5px] font-extrabold text-slate-800 block">Bagikan Tautan Aplikasi ke Tim RS</span>
-        <div class="grid grid-cols-2 gap-2">
-          <button type="button" onclick="sendAppInviteWa('tim')" class="py-2 px-2.5 bg-teal-600 text-white rounded-xl text-[10.5px] font-extrabold">Undang Tim Operasional</button>
-          <button type="button" onclick="sendAppInviteWa('manajemen')" class="py-2 px-2.5 bg-indigo-600 text-white rounded-xl text-[10.5px] font-extrabold">Undang Manajemen</button>
-        </div>
-        <div class="flex items-center justify-between pt-1">
-          <button type="button" id="btn-copy-invite" onclick="copyAppInviteLink()" class="px-2.5 py-1.5 bg-white border border-slate-200 rounded-lg text-[10.5px] font-bold text-slate-700 flex items-center gap-1">
-            <i data-lucide="copy" class="w-3 h-3"></i> Salin Link
-          </button>
-          <button type="button" id="btn-install-modal" onclick="triggerPwaInstall()" class="px-2.5 py-1.5 bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg text-[10.5px] font-extrabold flex items-center gap-1"><i data-lucide="download" class="w-3 h-3"></i> Install ke Layar Utama</button>
-        </div>
-      </div>
-    </div>
-  </div>
-
-  <script src="app.js?v=9.6"></script>
+  <script src="./app.js"></script>
 </body>
 </html>
