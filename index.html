@@ -522,7 +522,7 @@
             </div>
             <div class="flex flex-col items-end gap-1">
               <span id="readiness-badge" class="text-[11px] font-extrabold px-2.5 py-1 rounded-full bg-teal-100 text-teal-800">Skor: 0%</span>
-              <button type="button" id="btn-close-officer-form" onclick="closeOfficerTaskForm()" class="hidden text-[10px] font-extrabold text-slate-500 hover:text-rose-600 underline">Tutup Form</button>
+              <button type="button" id="btn-close-officer-form" onclick="closeOfficerTaskForm()" class="hidden px-3 py-1.5 rounded-xl bg-rose-100 hover:bg-rose-200 text-rose-700 border border-rose-300 text-[11px] font-extrabold shadow-xs">✕ Tutup Form</button>
             </div>
           </div>
 
@@ -1121,6 +1121,7 @@
                 <option value="manajemen">Role: Manajemen</option>
               </select>
             </div>
+            <input type="tel" id="new-user-phone" maxlength="20" placeholder="No. WhatsApp (opsional, contoh: 081234567890)" class="w-full px-3 py-2 rounded-xl bg-slate-50 border border-slate-200 text-xs font-bold outline-none focus:border-indigo-400" />
             <button type="submit" id="btn-save-user" class="w-full py-2.5 bg-indigo-600 hover:bg-indigo-700 active:scale-[0.99] text-white rounded-xl text-xs font-extrabold flex items-center justify-center gap-1.5 shadow-sm transition">
               <i data-lucide="plus" class="w-3.5 h-3.5"></i> Tambah Akun
             </button>
@@ -1136,18 +1137,22 @@
             <div class="w-8 h-8 rounded-xl bg-teal-50 text-teal-600 flex items-center justify-center shrink-0"><i data-lucide="bed-double" class="w-4 h-4"></i></div>
             <div class="min-w-0">
               <span class="text-[9.5px] font-extrabold uppercase tracking-wider text-teal-600">Data Master</span>
-              <h3 class="text-sm font-extrabold text-slate-900 leading-tight">Kelola Unit Kamar</h3>
+              <h3 class="text-sm font-extrabold text-slate-900 leading-tight">Kelola Unit Kamar &amp; Ruangan</h3>
             </div>
           </div>
           <form id="form-add-unit" class="space-y-2">
             <input type="hidden" id="edit-unit-id" />
-            <div class="grid grid-cols-3 gap-2">
-              <input type="text" id="unit-code" required maxlength="20" placeholder="Kode (K-201)" class="px-3 py-2 rounded-xl bg-slate-50 border border-slate-200 text-xs font-bold outline-none focus:border-teal-400" />
-              <input type="text" id="unit-name" required maxlength="50" placeholder="Nama Kamar" class="px-3 py-2 rounded-xl bg-slate-50 border border-slate-200 text-xs font-bold outline-none focus:border-teal-400" />
-              <input type="text" id="unit-floor" maxlength="25" placeholder="Lantai 2" class="px-3 py-2 rounded-xl bg-slate-50 border border-slate-200 text-xs font-bold outline-none focus:border-teal-400" />
+            <div class="grid grid-cols-2 sm:grid-cols-4 gap-2">
+              <select id="unit-type-select" class="px-3 py-2 rounded-xl bg-slate-50 border border-slate-200 text-xs font-bold outline-none focus:border-teal-400">
+                <option value="kamar">Tipe: Kamar</option>
+                <option value="ruangan">Tipe: Ruangan</option>
+              </select>
+              <input type="text" id="unit-code" required maxlength="20" placeholder="Kode (K-201 / R-OK)" class="px-3 py-2 rounded-xl bg-slate-50 border border-slate-200 text-xs font-bold outline-none focus:border-teal-400" />
+              <input type="text" id="unit-name" required maxlength="50" placeholder="Nama Kamar / Ruangan" class="px-3 py-2 rounded-xl bg-slate-50 border border-slate-200 text-xs font-bold outline-none focus:border-teal-400" />
+              <input type="text" id="unit-floor" maxlength="25" placeholder="Lantai / Area" class="px-3 py-2 rounded-xl bg-slate-50 border border-slate-200 text-xs font-bold outline-none focus:border-teal-400" />
             </div>
             <button type="submit" id="btn-save-unit" class="w-full py-2.5 bg-teal-600 hover:bg-teal-700 active:scale-[0.99] text-white rounded-xl text-xs font-extrabold flex items-center justify-center gap-1.5 shadow-sm transition">
-              <i data-lucide="plus" class="w-3.5 h-3.5"></i> Simpan Unit Kamar
+              <i data-lucide="plus" class="w-3.5 h-3.5"></i> Simpan Kamar / Ruangan
             </button>
           </form>
           <div id="master-unit-list" class="space-y-1.5 pt-1.5"></div>
@@ -1401,6 +1406,22 @@
     </div>
   </div>
 
+  <!-- MODAL KIRIM WA OTOMATIS SIAPKAN KAMAR -->
+  <div id="modal-wa-dispatch" class="hidden fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-xs flex items-end sm:items-center justify-center p-3">
+    <div class="bg-white w-full max-w-md rounded-3xl p-5 shadow-2xl space-y-3">
+      <div class="flex items-center justify-between pb-2 border-b border-slate-100">
+        <div>
+          <span class="text-[9.5px] font-extrabold uppercase tracking-wider text-emerald-700">Kirim WhatsApp Cepat</span>
+          <h3 class="text-sm font-extrabold text-slate-900">Teruskan Permintaan ke WhatsApp</h3>
+        </div>
+        <button type="button" onclick="closeActiveModal('modal-wa-dispatch')" class="p-1.5 rounded-lg bg-slate-100 text-slate-500"><i data-lucide="x" class="w-4 h-4"></i></button>
+      </div>
+      <p class="text-[11px] text-slate-500">Pilih bagian tujuan di bawah untuk langsung mengirim pesan simpel beserta tautan form aman (wajib login):</p>
+      <div id="wa-dispatch-list" class="space-y-2"></div>
+      <button type="button" onclick="closeActiveModal('modal-wa-dispatch')" class="w-full py-2.5 bg-slate-100 text-slate-700 rounded-xl text-xs font-extrabold">Selesai</button>
+    </div>
+  </div>
+
   <!-- MODAL PREVIEW & APPROVE KAMAR (POP-UP RINGKAS) -->
   <div id="modal-approve-preview" class="hidden fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-xs flex items-end sm:items-center justify-center p-3">
     <div class="bg-white w-full max-w-md rounded-3xl p-5 shadow-2xl max-h-[88vh] flex flex-col space-y-3">
@@ -1567,7 +1588,7 @@
           <div>
             <span class="text-[9.5px] font-extrabold uppercase tracking-wider text-teal-600">RS Khusus Bedah SS Medika</span>
             <h3 class="text-sm sm:text-base font-extrabold text-slate-900">Tentang Aplikasi Cek Kesiapan Kamar</h3>
-            <p class="text-[10.5px] text-slate-500">Versi Sistem 9.9.9 • Enterprise Hospital Operations</p>
+            <p class="text-[10.5px] text-slate-500">Versi Sistem 10.1 • Enterprise Hospital Operations</p>
           </div>
         </div>
         <button type="button" onclick="closeActiveModal('modal-about')" class="p-1.5 rounded-lg bg-slate-100 text-slate-500"><i data-lucide="x" class="w-4 h-4"></i></button>
@@ -1653,6 +1674,6 @@
     </div>
   </div>
 
-  <script src="app.js?v=9.9.9"></script>
+  <script src="app.js?v=10.1"></script>
 </body>
 </html>

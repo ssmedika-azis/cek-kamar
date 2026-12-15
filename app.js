@@ -4,7 +4,7 @@
 // Pengaturan Hak Akses Role, Sakelar Approval Ganda, & 5 Lapisan Keamanan
 // ============================================================================
 
-const APP_VERSION = '9.9.9';
+const APP_VERSION = '10.1';
 const SUPABASE_URL = 'https://ymxpxrrjxnujygabrhsg.supabase.co';
 const SUPABASE_ANON_KEY = 'sb_publishable_AXcmTZqRh9W-Qs0yoEcUdQ_bxLpar50';
 const AUTH_EMAIL_DOMAIN = '@ssmedika.local';
@@ -186,6 +186,9 @@ const SHIFT_CATEGORY_KEY = '__SHIFT__';
 const APPROVAL_PERAWAT_KEY = '__CONFIG_APPROVAL_PERAWAT__';
 const APPROVAL_MANAJEMEN_KEY = '__CONFIG_APPROVAL_MANAJEMEN__';
 const USE_NURSE_SIAPKAN_KEY = '__CONFIG_USE_NURSE_SIAPKAN__';
+const USE_WASTE_MENU_KEY = '__CONFIG_USE_WASTE_MENU__';
+const WA_PHONES_KEY = '__CONFIG_WA_PHONES__';
+const UNIT_TYPES_KEY = '__CONFIG_UNIT_TYPES__';
 const ROLE_PERMISSIONS_KEY = '__ROLE_PERMISSIONS__';
 const DAMAGE_CATEGORY_KEY = '__KATEGORI_KERUSAKAN__';
 const FIX_CHECKLIST_KEY = '__KATEGORI_PERBAIKAN__';
@@ -198,11 +201,44 @@ const DAPUR_INFO_TAG = '[JENIS_LAPORAN: INFO_DAPUR]';
 const DAPUR_MEAL_TAG = '[JENIS_LAPORAN: PENYAJIAN_DAPUR]';
 const CLEANING_ROUTINE_TAG = '[JENIS_LAPORAN: PEMBERSIHAN_RUTIN]';
 const CLEANING_PULANG_TAG = '[JENIS_LAPORAN: PEMBERSIHAN_PASIEN_PULANG]';
+const WASTE_RECORD_TAG = '[JENIS_LAPORAN: SAMPAH_RUTIN]';
 
 // 2 Sakelar Approval Terpisah di Akun Manajemen
 let requireApprovalPerawat = localStorage.getItem('ck_approve_perawat') !== 'false';
 let requireApprovalManajemen = localStorage.getItem('ck_approve_manajemen') === 'true';
 let useNurseSiapkanRequest = localStorage.getItem('ck_use_nurse_siapkan') !== 'false';
+let useWasteMenu = localStorage.getItem('ck_use_waste_menu') === 'true';
+let waPhonesMap = (() => {
+  try { return JSON.parse(localStorage.getItem('ck_wa_phones_v10') || '{}') || {}; } catch (e) { return {}; }
+})();
+let unitTypesMap = (() => {
+  try { return JSON.parse(localStorage.getItem('ck_unit_types_v10') || '{}') || {}; } catch (e) { return {}; }
+})();
+
+function normalizeWaPhone(raw) {
+  let digits = String(raw || '').replace(/\D/g, '');
+  if (!digits) return '';
+  if (digits.startsWith('0')) digits = '62' + digits.slice(1);
+  else if (digits.startsWith('8')) digits = '62' + digits;
+  if (digits.length < 9 || digits.length > 16) return '';
+  return digits;
+}
+
+function getUnitType(unitId) {
+  return unitTypesMap[String(unitId)] === 'ruangan' ? 'ruangan' : 'kamar';
+}
+
+function getUnitTypeLabel(unitId) {
+  return getUnitType(unitId) === 'ruangan' ? 'Ruangan' : 'Kamar';
+}
+
+function buildSafeFormLink(targetTab, unitId = '') {
+  const base = `${window.location.origin}${window.location.pathname}`;
+  const qs = new URLSearchParams();
+  qs.set('goto', targetTab);
+  if (unitId) qs.set('unit', String(unitId));
+  return `${base}?${qs.toString()}`;
+}
 
 function isAnyApprovalRequired() {
   return Boolean(requireApprovalPerawat || requireApprovalManajemen);
@@ -270,6 +306,7 @@ const ROLE_PERMISSION_LABELS = {
   tab_repair_request: 'Akses Menu Form Permintaan Perbaikan',
   tab_dapur: 'Akses Menu Dapur / Penyajian',
   tab_security: 'Akses Menu Pantau Security',
+  tab_sampah: 'Akses Menu Pengambilan Sampah Rutin',
   tab_analytics: 'Akses Menu Analitik & Laporan',
   tab_master: 'Akses Menu Pengaturan Sistem',
   act_siapkan_kamar: 'Tombol Siapkan & Batalkan Kamar',
@@ -281,27 +318,27 @@ const ROLE_PERMISSION_LABELS = {
 
 const DEFAULT_ROLE_PERMISSIONS = {
   perawat: {
-    tab_dashboard: true, tab_inspect: true, tab_repair: false, tab_maintenance: false, tab_repair_request: true, tab_dapur: false, tab_security: false, tab_analytics: false, tab_master: false,
+    tab_dashboard: true, tab_inspect: true, tab_repair: false, tab_maintenance: false, tab_repair_request: true, tab_dapur: false, tab_security: false, tab_sampah: false, tab_analytics: false, tab_master: false,
     act_siapkan_kamar: true, act_pasien_pulang: true, act_panggil_teknisi: true, act_info_dapur: true, act_approve_kamar: true
   },
   petugas: {
-    tab_dashboard: false, tab_inspect: true, tab_repair: false, tab_maintenance: false, tab_repair_request: true, tab_dapur: false, tab_security: false, tab_analytics: true, tab_master: false,
+    tab_dashboard: false, tab_inspect: true, tab_repair: false, tab_maintenance: false, tab_repair_request: true, tab_dapur: false, tab_security: false, tab_sampah: true, tab_analytics: true, tab_master: false,
     act_siapkan_kamar: false, act_pasien_pulang: false, act_panggil_teknisi: false, act_info_dapur: false, act_approve_kamar: false
   },
   teknisi: {
-    tab_dashboard: false, tab_inspect: false, tab_repair: true, tab_maintenance: true, tab_repair_request: true, tab_dapur: false, tab_security: false, tab_analytics: true, tab_master: false,
+    tab_dashboard: false, tab_inspect: false, tab_repair: true, tab_maintenance: true, tab_repair_request: true, tab_dapur: false, tab_security: false, tab_sampah: false, tab_analytics: true, tab_master: false,
     act_siapkan_kamar: false, act_pasien_pulang: false, act_panggil_teknisi: false, act_info_dapur: false, act_approve_kamar: false
   },
   dapur: {
-    tab_dashboard: false, tab_inspect: false, tab_repair: false, tab_maintenance: false, tab_repair_request: false, tab_dapur: true, tab_security: false, tab_analytics: false, tab_master: false,
+    tab_dashboard: false, tab_inspect: false, tab_repair: false, tab_maintenance: false, tab_repair_request: false, tab_dapur: true, tab_security: false, tab_sampah: false, tab_analytics: false, tab_master: false,
     act_siapkan_kamar: false, act_pasien_pulang: false, act_panggil_teknisi: false, act_info_dapur: false, act_approve_kamar: false
   },
   security: {
-    tab_dashboard: false, tab_inspect: false, tab_repair: false, tab_maintenance: false, tab_repair_request: false, tab_dapur: false, tab_security: true, tab_analytics: false, tab_master: false,
+    tab_dashboard: false, tab_inspect: false, tab_repair: false, tab_maintenance: false, tab_repair_request: false, tab_dapur: false, tab_security: true, tab_sampah: false, tab_analytics: false, tab_master: false,
     act_siapkan_kamar: false, act_pasien_pulang: false, act_panggil_teknisi: false, act_info_dapur: false, act_approve_kamar: false
   },
   manajemen: {
-    tab_dashboard: true, tab_inspect: true, tab_repair: true, tab_maintenance: true, tab_repair_request: true, tab_dapur: true, tab_security: true, tab_analytics: true, tab_master: true,
+    tab_dashboard: true, tab_inspect: true, tab_repair: true, tab_maintenance: true, tab_repair_request: true, tab_dapur: true, tab_security: true, tab_sampah: true, tab_analytics: true, tab_master: true,
     act_siapkan_kamar: true, act_pasien_pulang: true, act_panggil_teknisi: true, act_info_dapur: true, act_approve_kamar: true
   }
 };
@@ -804,6 +841,9 @@ function isSystemMetaCategory(category) {
     APPROVAL_PERAWAT_KEY,
     APPROVAL_MANAJEMEN_KEY,
     USE_NURSE_SIAPKAN_KEY,
+    USE_WASTE_MENU_KEY,
+    WA_PHONES_KEY,
+    UNIT_TYPES_KEY,
     ROLE_PERMISSIONS_KEY,
     DOC_LINK_KEY,
     DAMAGE_CATEGORY_KEY,
@@ -828,6 +868,31 @@ function syncSystemConfigFromItems() {
   if (cfgUseNurseSiapkan) {
     useNurseSiapkanRequest = String(cfgUseNurseSiapkan.item_name).toUpperCase() !== 'OFF';
     localStorage.setItem('ck_use_nurse_siapkan', useNurseSiapkanRequest ? 'true' : 'false');
+  }
+  const cfgWasteMenu = itemsData.find(i => i.category === USE_WASTE_MENU_KEY);
+  if (cfgWasteMenu) {
+    useWasteMenu = String(cfgWasteMenu.item_name).toUpperCase() === 'ON';
+    localStorage.setItem('ck_use_waste_menu', useWasteMenu ? 'true' : 'false');
+  }
+  const cfgWaPhones = itemsData.find(i => i.category === WA_PHONES_KEY);
+  if (cfgWaPhones && cfgWaPhones.item_name) {
+    try {
+      const parsedWa = JSON.parse(cfgWaPhones.item_name);
+      if (parsedWa && typeof parsedWa === 'object') {
+        waPhonesMap = parsedWa;
+        localStorage.setItem('ck_wa_phones_v10', JSON.stringify(waPhonesMap));
+      }
+    } catch (e) {}
+  }
+  const cfgUnitTypes = itemsData.find(i => i.category === UNIT_TYPES_KEY);
+  if (cfgUnitTypes && cfgUnitTypes.item_name) {
+    try {
+      const parsedUt = JSON.parse(cfgUnitTypes.item_name);
+      if (parsedUt && typeof parsedUt === 'object') {
+        unitTypesMap = parsedUt;
+        localStorage.setItem('ck_unit_types_v10', JSON.stringify(unitTypesMap));
+      }
+    } catch (e) {}
   }
   const cfgPerms = itemsData.find(i => i.category === ROLE_PERMISSIONS_KEY);
   if (cfgPerms && cfgPerms.item_name) {
@@ -1065,6 +1130,23 @@ function renderApprovalToggleCard() {
           <span class="pointer-events-none inline-block h-6 w-6 transform rounded-full bg-white shadow transition duration-200 ${useNurseSiapkanRequest ? 'translate-x-6' : 'translate-x-0'}"></span>
         </button>
       </div>
+
+      <!-- Sakelar 4: Menu Pengambilan Sampah Rutin -->
+      <div class="flex items-center justify-between gap-3 p-3 rounded-2xl bg-white border ${useWasteMenu ? 'border-emerald-300' : 'border-slate-200'}">
+        <div class="space-y-0.5">
+          <div class="flex items-center gap-2 flex-wrap">
+            <span class="text-xs font-extrabold text-slate-900">Aktifkan Menu Pengambilan Sampah Rutin</span>
+            <span class="text-[9px] font-extrabold px-2 py-0.5 rounded-full ${useWasteMenu ? 'bg-emerald-600 text-white' : 'bg-slate-200 text-slate-700'}">
+              ${useWasteMenu ? 'ON' : 'OFF'}
+            </span>
+          </div>
+          <p class="text-[10.5px] text-slate-500">Menampilkan tombol navigasi &amp; pencatatan pengambilan sampah medis/non-medis rutin. Hak akses role dapat diatur di Matriks Hak Akses di bawah.</p>
+        </div>
+        <button type="button" onclick="toggleDualApprovalSwitch('waste')" aria-label="Toggle Menu Pengambilan Sampah Rutin"
+          class="relative inline-flex h-7 w-13 shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors duration-200 ${useWasteMenu ? 'bg-emerald-600' : 'bg-slate-300'}">
+          <span class="pointer-events-none inline-block h-6 w-6 transform rounded-full bg-white shadow transition duration-200 ${useWasteMenu ? 'translate-x-6' : 'translate-x-0'}"></span>
+        </button>
+      </div>
     </div>
   `;
 }
@@ -1081,6 +1163,13 @@ async function toggleDualApprovalSwitch(target) {
     localStorage.setItem('ck_use_nurse_siapkan', useNurseSiapkanRequest ? 'true' : 'false');
     await upsertSystemConfigItem(USE_NURSE_SIAPKAN_KEY, useNurseSiapkanRequest ? 'ON' : 'OFF');
     await logAuditEvent('Ubah Sakelar Permintaan Siapkan Kamar Perawat', '-', `Status menjadi ${useNurseSiapkanRequest ? 'ON' : 'OFF'}`);
+  } else if (target === 'waste') {
+    useWasteMenu = !useWasteMenu;
+    localStorage.setItem('ck_use_waste_menu', useWasteMenu ? 'true' : 'false');
+    await upsertSystemConfigItem(USE_WASTE_MENU_KEY, useWasteMenu ? 'ON' : 'OFF');
+    await logAuditEvent('Ubah Sakelar Menu Pengambilan Sampah Rutin', '-', `Status menjadi ${useWasteMenu ? 'ON' : 'OFF'}`);
+    configureNavigationByRole();
+    renderAnalytics();
   } else {
     requireApprovalManajemen = !requireApprovalManajemen;
     localStorage.setItem('ck_approve_manajemen', requireApprovalManajemen ? 'true' : 'false');
@@ -1208,6 +1297,11 @@ function isDapurMealRecord(rep) {
   return String(rep.notes || '').includes(DAPUR_MEAL_TAG) || String(rep.shift || '').startsWith('Penyajian Dapur');
 }
 
+function isWasteRecord(rep) {
+  if (!rep) return false;
+  return String(rep.notes || '').includes(WASTE_RECORD_TAG) || String(rep.shift || '').startsWith('Sampah Rutin');
+}
+
 function isNurseRequestRecord(rep) {
   if (!rep) return false;
   if (isDapurInfoRecord(rep) || isDapurMealRecord(rep)) return false;
@@ -1230,7 +1324,7 @@ function getNurseRequestTypeFromString(str) {
 }
 
 function getRoomChecklistReports() {
-  return inspectionsData.filter(r => !isRepairRecord(r) && !isNurseRequestRecord(r) && !isDapurInfoRecord(r) && !isDapurMealRecord(r));
+  return inspectionsData.filter(r => !isRepairRecord(r) && !isNurseRequestRecord(r) && !isDapurInfoRecord(r) && !isDapurMealRecord(r) && !isWasteRecord(r));
 }
 
 function getRepairReports() {
@@ -1499,6 +1593,10 @@ function openNurseActionModal(unitId, unitName, actionKey) {
             </div>
           </div>
         </div>
+        <label class="mt-2.5 flex items-start gap-2 rounded-xl bg-emerald-50 border border-emerald-200 p-2.5 cursor-pointer">
+          <input type="checkbox" id="nurse-siapkan-send-wa" checked class="mt-0.5 accent-emerald-600 w-4 h-4 shrink-0" />
+          <span class="text-[10.5px] font-bold text-emerald-950 leading-snug">Kirim juga ke WhatsApp (Kebersihan, Teknisi, Dapur) dengan link form aman (wajib login)</span>
+        </label>
       `;
     }
   }
@@ -1534,9 +1632,10 @@ async function submitNurseModalAction() {
   }
   const dapurTimeVal = sanitizeTimeInput(document.getElementById('nurse-siapkan-dapur-time')?.value || '');
   const dapurNoteVal = sanitizeInput(document.getElementById('nurse-siapkan-dapur-note')?.value || '', 180);
+  const sendWaVal = Boolean(document.getElementById('nurse-siapkan-send-wa')?.checked);
 
   closeActiveModal('modal-nurse-action');
-  await sendNurseRoomAction(unitId, unitName, actionKey, descVal, techCat, true, combinedTechItems, { dapurTime: dapurTimeVal, dapurNote: dapurNoteVal });
+  await sendNurseRoomAction(unitId, unitName, actionKey, descVal, techCat, true, combinedTechItems, { dapurTime: dapurTimeVal, dapurNote: dapurNoteVal, sendWa: sendWaVal });
 }
 
 async function sendNurseRoomAction(unitId, unitName, actionKey, extraDesc = '', techCategory = '', skipConfirm = false, teknisiItemsStr = '', dapurOpt = null) {
@@ -1875,7 +1974,74 @@ ${catDapur}`
 
   await logAuditEvent(prefixTitle, unitName, cleanExtra || 'Menggunakan Ceklis Pembersihan Rutin / Standar');
   await loadAllData();
-  alert(`Terkirim! Perintah "${prefixTitle}" untuk ${unitName} sudah dikirim ke Petugas Kebersihan.`);
+  if (isSiapkan && dapurOpt?.sendWa) {
+    openSiapkanWaDispatchModal(unitName, unitId, cleanExtra, cleanTechItems, dapurOpt);
+  } else {
+    alert(`Terkirim! Perintah "${prefixTitle}" untuk ${unitName} sudah dikirim ke Petugas Kebersihan.`);
+  }
+}
+
+function openSiapkanWaDispatchModal(unitName, unitId, extraNote = '', techItems = '', dapurOpt = null) {
+  const list = document.getElementById('wa-dispatch-list');
+  if (!list) return;
+
+  const roleTargets = [
+    {
+      role: 'petugas',
+      title: 'Petugas Kebersihan',
+      badge: 'bg-teal-100 text-teal-800',
+      tab: 'inspect',
+      msg: `Halo Petugas Kebersihan, mohon siapkan *${unitName}*.${extraNote ? ` Catatan: ${extraNote}.` : ''}\nBuka form (wajib login): ${buildSafeFormLink('inspect', unitId)}`
+    },
+    {
+      role: 'teknisi',
+      title: 'Teknisi',
+      badge: 'bg-purple-100 text-purple-800',
+      tab: 'repair',
+      msg: `Halo Teknisi, mohon cek fasilitas *${unitName}* untuk persiapan kamar baru.${techItems ? ` Cek: ${techItems}.` : ''}\nBuka form (wajib login): ${buildSafeFormLink('repair', unitId)}`
+    },
+    {
+      role: 'dapur',
+      title: 'Bagian Dapur',
+      badge: 'bg-amber-100 text-amber-800',
+      tab: 'dapur',
+      msg: `Halo Dapur, ada persiapan pasien masuk di *${unitName}*.${dapurOpt?.dapurTime ? ` Jam: ${dapurOpt.dapurTime} WIB.` : ''}${dapurOpt?.dapurNote ? ` Catatan/Diet: ${dapurOpt.dapurNote}.` : ''}\nBuka menu dapur (wajib login): ${buildSafeFormLink('dapur', unitId)}`
+    }
+  ];
+
+  list.innerHTML = roleTargets.map(rt => {
+    const accounts = usersData.filter(u => u.role === rt.role && u.is_active !== false);
+    const encodedMsg = encodeURIComponent(rt.msg);
+    const accountBtns = accounts.length
+      ? accounts.map(acc => {
+          const phone = normalizeWaPhone(waPhonesMap[String(acc.username || '').toLowerCase()] || '');
+          const href = phone
+            ? `https://wa.me/${phone}?text=${encodedMsg}`
+            : `https://wa.me/?text=${encodedMsg}`;
+          return `
+            <a href="${href}" target="_blank" rel="noopener noreferrer"
+              class="inline-flex items-center justify-between gap-2 w-full px-3 py-2 rounded-xl ${phone ? 'bg-emerald-600 hover:bg-emerald-700 text-white' : 'bg-slate-100 hover:bg-slate-200 text-slate-800'} text-[11px] font-extrabold transition">
+              <span>${escapeHtml(acc.full_name)} ${phone ? `(+${escapeHtml(phone)})` : '(No. WA belum diisi — pilih di WA)'}</span>
+              <span>Kirim WA ↗</span>
+            </a>
+          `;
+        }).join('')
+      : `<a href="https://wa.me/?text=${encodedMsg}" target="_blank" rel="noopener noreferrer" class="inline-flex items-center justify-between gap-2 w-full px-3 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-[11px] font-extrabold"><span>Pilih Kontak di WhatsApp</span><span>Kirim WA ↗</span></a>`;
+
+    return `
+      <div class="rounded-2xl border border-slate-200 bg-slate-50/70 p-3 space-y-2">
+        <div class="flex items-center justify-between gap-2">
+          <span class="text-[10.5px] font-extrabold px-2.5 py-0.5 rounded-full ${rt.badge}">${rt.title}</span>
+          <span class="text-[10px] font-semibold text-slate-500">${escapeHtml(unitName)}</span>
+        </div>
+        <pre class="whitespace-pre-wrap font-sans text-[10.5px] text-slate-700 bg-white border border-slate-200 rounded-xl p-2.5 leading-relaxed">${escapeHtml(rt.msg)}</pre>
+        <div class="space-y-1.5">${accountBtns}</div>
+      </div>
+    `;
+  }).join('');
+
+  openModalWithHistory('modal-wa-dispatch');
+  lucide.createIcons();
 }
 
 // TOMBOL BATALKAN KAMAR (Membatalkan persiapan kamar yang sedang berjalan & mengaktifkan kembali tombol Siapkan Kamar)
@@ -2995,6 +3161,7 @@ function renderDashboard() {
           <div class="min-w-0">
             <div class="flex items-center gap-1.5">
               <span class="text-[10px] font-extrabold px-2 py-0.5 rounded bg-slate-100 text-slate-700">${escapeHtml(u.unit_code)}</span>
+              ${getUnitType(u.id) === 'ruangan' ? '<span class="text-[9.5px] font-extrabold px-2 py-0.5 rounded bg-violet-100 text-violet-700">RUANGAN</span>' : ''}
               ${u.floor ? `<span class="text-[10px] text-slate-400 font-bold">${escapeHtml(u.floor)}</span>` : ''}
             </div>
             <h3 class="text-sm font-extrabold text-slate-900 mt-1 truncate">${safeUnitName}</h3>
@@ -3525,6 +3692,20 @@ function ensureRepairNavigationAndSection() {
     insertNavBeforeAnalytics(reqBtn);
   }
 
+  if (navGrid && !document.getElementById('nav-item-sampah')) {
+    const sampahBtn = document.createElement('button');
+    sampahBtn.type = 'button';
+    sampahBtn.id = 'nav-item-sampah';
+    sampahBtn.dataset.tab = 'sampah';
+    sampahBtn.className = 'nav-btn hidden flex flex-col items-center justify-center py-1.5 px-0.5 rounded-xl text-slate-500 transition relative';
+    sampahBtn.onclick = () => switchTab('sampah');
+    sampahBtn.innerHTML = `
+      <i data-lucide="trash-2" class="w-4 h-4 mb-0.5"></i>
+      <span class="text-[9px] font-extrabold leading-tight">Sampah Rutin</span>
+    `;
+    insertNavBeforeAnalytics(sampahBtn);
+  }
+
   const inspectSection = document.getElementById('tab-inspect');
   if (inspectSection && inspectSection.parentElement && !document.getElementById('tab-repair')) {
     const repairSection = document.createElement('section');
@@ -3560,7 +3741,7 @@ function ensureRepairNavigationAndSection() {
           </div>
           <div class="flex flex-col items-end gap-1">
             <span id="repair-mode-badge" class="shrink-0 text-[10px] font-extrabold px-2.5 py-1 rounded-full bg-amber-100 text-amber-800">Pengajuan Baru</span>
-            <button type="button" id="btn-close-teknisi-form" onclick="closeTeknisiTaskForm()" class="hidden text-[10px] font-extrabold text-slate-500 hover:text-rose-600 underline">Tutup Form</button>
+            <button type="button" id="btn-close-teknisi-form" onclick="closeTeknisiTaskForm()" class="hidden px-3 py-1.5 bg-rose-600 hover:bg-rose-700 text-white rounded-xl text-[11px] font-extrabold shadow-sm">✕ Tutup Form</button>
           </div>
         </div>
 
@@ -3717,6 +3898,153 @@ function ensureRepairNavigationAndSection() {
       </div>
     `;
     inspectSection.parentElement.insertBefore(repairSection, inspectSection.nextSibling);
+
+    if (!document.getElementById('tab-sampah')) {
+      const sampahSection = document.createElement('section');
+      sampahSection.id = 'tab-sampah';
+      sampahSection.className = 'page-section hidden space-y-4';
+      sampahSection.innerHTML = `
+        <div class="glass-card rounded-3xl p-4 sm:p-5 shadow-sm border border-emerald-200 space-y-4">
+          <div class="flex items-start justify-between gap-2 border-b border-slate-100 pb-3">
+            <div>
+              <span class="text-[10px] font-extrabold uppercase tracking-wider text-emerald-700">Sanitasi &amp; Limbah Rumah Sakit</span>
+              <h2 class="text-base font-extrabold text-slate-900 mt-0.5">Pengambilan Sampah Rutin</h2>
+              <p class="text-[11px] text-slate-500">Catat pengambilan sampah per kamar/ruangan, berat limbah, dan temuan pemilahan sampah tidak sesuai.</p>
+            </div>
+            <span class="shrink-0 text-[10px] font-extrabold px-2.5 py-1 rounded-full bg-emerald-100 text-emerald-800">Rutin</span>
+          </div>
+
+          <form id="sampah-rutin-form" onsubmit="submitWasteCollection(event)" class="space-y-3.5">
+            <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div>
+                <label class="block text-[11px] font-extrabold text-slate-700 mb-1">1. Kamar / Ruangan *</label>
+                <select id="sampah-unit" required class="w-full px-3 py-2.5 rounded-xl bg-slate-50 border border-slate-200 text-xs font-bold text-slate-800"></select>
+              </div>
+              <div>
+                <label class="block text-[11px] font-extrabold text-slate-700 mb-1">2. Status Pengambilan *</label>
+                <select id="sampah-collected" class="w-full px-3 py-2.5 rounded-xl bg-slate-50 border border-slate-200 text-xs font-bold text-slate-800">
+                  <option value="Sudah Diambil">✔ Sampah Sudah Diambil</option>
+                  <option value="Belum Diambil">⏳ Belum Diambil / Tertunda</option>
+                </select>
+              </div>
+            </div>
+
+            <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5">
+              <div class="rounded-2xl bg-amber-50/80 border border-amber-200 p-3 space-y-2">
+                <p class="text-[11px] font-extrabold text-amber-900">🟡 Sampah Infeksius</p>
+                <div class="grid grid-cols-2 gap-2">
+                  <div>
+                    <label class="block text-[9.5px] font-bold text-slate-600 mb-0.5">Jml Kantong</label>
+                    <input type="number" id="sampah-inf-qty" min="0" value="0" class="w-full px-2.5 py-1.5 rounded-lg bg-white border border-amber-200 text-xs font-bold" />
+                  </div>
+                  <div>
+                    <label class="block text-[9.5px] font-bold text-slate-600 mb-0.5">Berat (Kg)</label>
+                    <input type="number" id="sampah-inf-kg" min="0" step="0.1" value="0" class="w-full px-2.5 py-1.5 rounded-lg bg-white border border-amber-200 text-xs font-bold" />
+                  </div>
+                </div>
+              </div>
+
+              <div class="rounded-2xl bg-slate-50 border border-slate-200 p-3 space-y-2">
+                <p class="text-[11px] font-extrabold text-slate-800">⚫ Sampah Non-Infeksius / Domestik</p>
+                <div class="grid grid-cols-2 gap-2">
+                  <div>
+                    <label class="block text-[9.5px] font-bold text-slate-600 mb-0.5">Jml Kantong</label>
+                    <input type="number" id="sampah-non-qty" min="0" value="0" class="w-full px-2.5 py-1.5 rounded-lg bg-white border border-slate-200 text-xs font-bold" />
+                  </div>
+                  <div>
+                    <label class="block text-[9.5px] font-bold text-slate-600 mb-0.5">Berat (Kg)</label>
+                    <input type="number" id="sampah-non-kg" min="0" step="0.1" value="0" class="w-full px-2.5 py-1.5 rounded-lg bg-white border border-slate-200 text-xs font-bold" />
+                  </div>
+                </div>
+              </div>
+
+              <div class="rounded-2xl bg-orange-50/80 border border-orange-200 p-3 space-y-2">
+                <p class="text-[11px] font-extrabold text-orange-900">🟠 Benda Tajam / Safety Box</p>
+                <div class="grid grid-cols-2 gap-2">
+                  <div>
+                    <label class="block text-[9.5px] font-bold text-slate-600 mb-0.5">Jml Box</label>
+                    <input type="number" id="sampah-tjm-qty" min="0" value="0" class="w-full px-2.5 py-1.5 rounded-lg bg-white border border-orange-200 text-xs font-bold" />
+                  </div>
+                  <div>
+                    <label class="block text-[9.5px] font-bold text-slate-600 mb-0.5">Berat (Kg)</label>
+                    <input type="number" id="sampah-tjm-kg" min="0" step="0.1" value="0" class="w-full px-2.5 py-1.5 rounded-lg bg-white border border-orange-200 text-xs font-bold" />
+                  </div>
+                </div>
+              </div>
+
+              <div class="rounded-2xl bg-purple-50/80 border border-purple-200 p-3 space-y-2">
+                <p class="text-[11px] font-extrabold text-purple-900">🟣 Sampah Farmasi / B3</p>
+                <div class="grid grid-cols-2 gap-2">
+                  <div>
+                    <label class="block text-[9.5px] font-bold text-slate-600 mb-0.5">Jml Kantong</label>
+                    <input type="number" id="sampah-far-qty" min="0" value="0" class="w-full px-2.5 py-1.5 rounded-lg bg-white border border-purple-200 text-xs font-bold" />
+                  </div>
+                  <div>
+                    <label class="block text-[9.5px] font-bold text-slate-600 mb-0.5">Berat (Kg)</label>
+                    <input type="number" id="sampah-far-kg" min="0" step="0.1" value="0" class="w-full px-2.5 py-1.5 rounded-lg bg-white border border-purple-200 text-xs font-bold" />
+                  </div>
+                </div>
+              </div>
+
+              <div class="rounded-2xl bg-emerald-50/80 border border-emerald-200 p-3 space-y-2">
+                <p class="text-[11px] font-extrabold text-emerald-900">🟢 Sampah Organik / Kompos</p>
+                <div class="grid grid-cols-2 gap-2">
+                  <div>
+                    <label class="block text-[9.5px] font-bold text-slate-600 mb-0.5">Jml Kantong</label>
+                    <input type="number" id="sampah-kom-qty" min="0" value="0" class="w-full px-2.5 py-1.5 rounded-lg bg-white border border-emerald-200 text-xs font-bold" />
+                  </div>
+                  <div>
+                    <label class="block text-[9.5px] font-bold text-slate-600 mb-0.5">Berat (Kg)</label>
+                    <input type="number" id="sampah-kom-kg" min="0" step="0.1" value="0" class="w-full px-2.5 py-1.5 rounded-lg bg-white border border-emerald-200 text-xs font-bold" />
+                  </div>
+                </div>
+              </div>
+
+              <div class="rounded-2xl bg-sky-50/80 border border-sky-200 p-3 space-y-2">
+                <p class="text-[11px] font-extrabold text-sky-900">🔵 Sampah Daur Ulang</p>
+                <div class="grid grid-cols-2 gap-2">
+                  <div>
+                    <label class="block text-[9.5px] font-bold text-slate-600 mb-0.5">Jml Kantong</label>
+                    <input type="number" id="sampah-daur-qty" min="0" value="0" class="w-full px-2.5 py-1.5 rounded-lg bg-white border border-sky-200 text-xs font-bold" />
+                  </div>
+                  <div>
+                    <label class="block text-[9.5px] font-bold text-slate-600 mb-0.5">Berat (Kg)</label>
+                    <input type="number" id="sampah-daur-kg" min="0" step="0.1" value="0" class="w-full px-2.5 py-1.5 rounded-lg bg-white border border-sky-200 text-xs font-bold" />
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            <div class="rounded-2xl bg-rose-50/70 border border-rose-200 p-3 space-y-2">
+              <label class="block text-[11px] font-extrabold text-rose-900">3. Temuan Salah Pembuangan Limbah / Sampah Tidak Sesuai</label>
+              <select id="sampah-mismatch" class="w-full px-3 py-2 rounded-xl bg-white border border-rose-200 text-xs font-bold text-slate-800">
+                <option value="Tidak Ada">✔ Tidak Ada Temuan (Pemilahan Sesuai)</option>
+                <option value="Ada Temuan">⚠ Ada Temuan Salah Pembuangan Limbah</option>
+              </select>
+              <input type="text" id="sampah-mismatch-detail" maxlength="200" placeholder="Jika ada temuan, tuliskan detailnya (mis: spuit masuk ke kantong non-infeksius)..." class="w-full px-3 py-2 rounded-xl bg-white border border-rose-200 text-xs text-slate-800" />
+            </div>
+
+            <div>
+              <label class="block text-[11px] font-extrabold text-slate-700 mb-1">4. Catatan Tambahan (Opsional)</label>
+              <textarea id="sampah-notes" rows="2" maxlength="250" placeholder="Catatan petugas pengambilan sampah..." class="w-full px-3 py-2 rounded-xl bg-slate-50 border border-slate-200 text-xs text-slate-800"></textarea>
+            </div>
+
+            <button type="submit" id="btn-submit-sampah" class="w-full py-3 bg-emerald-600 hover:bg-emerald-700 text-white rounded-2xl text-xs font-extrabold shadow-md">
+              Simpan Laporan Pengambilan Sampah
+            </button>
+          </form>
+        </div>
+
+        <div class="glass-card rounded-3xl p-4 sm:p-5 shadow-sm border border-slate-200 space-y-3">
+          <div class="flex items-center justify-between">
+            <h3 class="text-sm font-extrabold text-slate-900">Riwayat Pengambilan Sampah Rutin</h3>
+            <span class="text-[10px] font-bold text-slate-500">Terbaru</span>
+          </div>
+          <div id="sampah-history-list" class="space-y-2"></div>
+        </div>
+      `;
+      inspectSection.parentElement.insertBefore(sampahSection, repairSection.nextSibling);
+    }
 
     // Pisahkan tab Maintenance & Form Permintaan Perbaikan agar tidak menumpuk
     const maintSection = document.createElement('section');
@@ -4013,6 +4341,189 @@ function renderRepairHistoryList() {
   lucide.createIcons();
 }
 
+// ==================== PENGAMBILAN SAMPAH RUTIN ====================
+function populateSampahUnitDropdown() {
+  const sel = document.getElementById('sampah-unit');
+  if (!sel) return;
+  const cur = sel.value;
+  sel.innerHTML = '<option value="">-- Pilih Kamar / Ruangan --</option>' + unitsData.map(u => {
+    const tLabel = getUnitType(u.id) === 'ruangan' ? '[Ruangan] ' : '';
+    return `<option value="${escapeHtml(u.id)}">${tLabel}${escapeHtml(u.unit_name)}${u.floor ? ' (' + escapeHtml(u.floor) + ')' : ''}</option>`;
+  }).join('');
+  if (cur) sel.value = cur;
+}
+
+function cleanDisplayNotes(rawNotes) {
+  const meta = parseNotesMetadata(String(rawNotes || ''));
+  return String(meta.cleanNotes || '')
+    .replace(WASTE_RECORD_TAG, '')
+    .replace(/\[WASTE_JSON:[^\]]*\]/g, '')
+    .replace(REPAIR_RECORD_TAG, '')
+    .replace(CHECKOUT_RECORD_TAG, '')
+    .replace(NURSE_REQ_TAG, '')
+    .replace(DAPUR_INFO_TAG, '')
+    .replace(DAPUR_MEAL_TAG, '')
+    .replace(/\n{3,}/g, '\n\n')
+    .trim();
+}
+
+function parseWasteRecordData(rep) {
+  const n = String(rep?.notes || '');
+  const jsonMatch = n.match(/\[WASTE_JSON:(\{[^\]]*\})\]/);
+  if (jsonMatch) {
+    try {
+      const p = JSON.parse(jsonMatch[1]);
+      return {
+        collected: p.collected || 'Sudah Diambil',
+        infQty: Number(p.infQty || 0), infKg: Number(p.infKg || 0),
+        nonQty: Number(p.nonQty || 0), nonKg: Number(p.nonKg || 0),
+        tjmQty: Number(p.tjmQty || 0), tjmKg: Number(p.tjmKg || 0),
+        farQty: Number(p.farQty || 0), farKg: Number(p.farKg || 0),
+        komQty: Number(p.komQty || 0), komKg: Number(p.komKg || 0),
+        daurQty: Number(p.daurQty || 0), daurKg: Number(p.daurKg || 0),
+        totalKg: Number(p.totalKg || 0),
+        mismatch: p.mismatch || (n.includes('Ada Temuan') ? 'Ada Temuan' : 'Tidak Ada'),
+        mismatchDetail: p.mismatchDetail || ''
+      };
+    } catch (e) {}
+  }
+  const grab = (re) => {
+    const m = n.match(re);
+    return m ? { q: Number(m[1] || 0), k: Number(m[2] || 0) } : { q: 0, k: 0 };
+  };
+  const inf = grab(/Infeksius:\s*(\d+)\s*kantong\s*\(([0-9.]+)\s*kg\)/i);
+  const non = grab(/Non-Infeksius:\s*(\d+)\s*kantong\s*\(([0-9.]+)\s*kg\)/i);
+  const far = grab(/Farmasi:\s*(\d+)\s*kantong\s*\(([0-9.]+)\s*kg\)/i);
+  const totalKg = +(inf.k + non.k + far.k).toFixed(2);
+  return {
+    collected: n.includes('Belum Diambil') ? 'Belum Diambil' : 'Sudah Diambil',
+    infQty: inf.q, infKg: inf.k,
+    nonQty: non.q, nonKg: non.k,
+    tjmQty: 0, tjmKg: 0,
+    farQty: far.q, farKg: far.k,
+    komQty: 0, komKg: 0,
+    daurQty: 0, daurKg: 0,
+    totalKg,
+    mismatch: n.includes('Ada Temuan') ? 'Ada Temuan' : 'Tidak Ada',
+    mismatchDetail: ''
+  };
+}
+
+async function submitWasteCollection(e) {
+  e.preventDefault();
+  if (!useWasteMenu || !hasRolePermission('tab_sampah')) {
+    return alert('Menu Pengambilan Sampah Rutin sedang nonaktif atau Anda tidak memiliki akses.');
+  }
+  const unitId = document.getElementById('sampah-unit')?.value;
+  const unitObj = unitsData.find(u => String(u.id) === String(unitId));
+  if (!unitObj) return alert('Pilih kamar atau ruangan terlebih dahulu.');
+
+  const collected = document.getElementById('sampah-collected')?.value || 'Sudah Diambil';
+  const infQty = Math.max(0, parseInt(document.getElementById('sampah-inf-qty')?.value || '0', 10) || 0);
+  const infKg = Math.max(0, parseFloat(document.getElementById('sampah-inf-kg')?.value || '0') || 0);
+  const nonQty = Math.max(0, parseInt(document.getElementById('sampah-non-qty')?.value || '0', 10) || 0);
+  const nonKg = Math.max(0, parseFloat(document.getElementById('sampah-non-kg')?.value || '0') || 0);
+  const tjmQty = Math.max(0, parseInt(document.getElementById('sampah-tjm-qty')?.value || '0', 10) || 0);
+  const tjmKg = Math.max(0, parseFloat(document.getElementById('sampah-tjm-kg')?.value || '0') || 0);
+  const farQty = Math.max(0, parseInt(document.getElementById('sampah-far-qty')?.value || '0', 10) || 0);
+  const farKg = Math.max(0, parseFloat(document.getElementById('sampah-far-kg')?.value || '0') || 0);
+  const komQty = Math.max(0, parseInt(document.getElementById('sampah-kom-qty')?.value || '0', 10) || 0);
+  const komKg = Math.max(0, parseFloat(document.getElementById('sampah-kom-kg')?.value || '0') || 0);
+  const daurQty = Math.max(0, parseInt(document.getElementById('sampah-daur-qty')?.value || '0', 10) || 0);
+  const daurKg = Math.max(0, parseFloat(document.getElementById('sampah-daur-kg')?.value || '0') || 0);
+  const totalKg = +(infKg + nonKg + tjmKg + farKg + komKg + daurKg).toFixed(2);
+  const mismatch = document.getElementById('sampah-mismatch')?.value || 'Tidak Ada';
+  const mismatchDetail = sanitizeInput(document.getElementById('sampah-mismatch-detail')?.value || '', 200);
+  const extraNote = sanitizeInput(document.getElementById('sampah-notes')?.value || '', 250);
+
+  if (mismatch === 'Ada Temuan' && !mismatchDetail) {
+    return alert('Mohon isi detail temuan salah pembuangan limbah / sampah tidak sesuai.');
+  }
+
+  const wasteJson = JSON.stringify({
+    collected, infQty, infKg, nonQty, nonKg, tjmQty, tjmKg, farQty, farKg, komQty, komKg, daurQty, daurKg, totalKg, mismatch, mismatchDetail
+  });
+
+  const staffName = currentUser?.full_name || 'Petugas';
+  const jamNow = new Date().toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit' });
+  const summaryLines = [
+    WASTE_RECORD_TAG,
+    `[WASTE_JSON:${wasteJson}]`,
+    `Status: ${collected}`,
+    `Infeksius: ${infQty} kantong (${infKg} kg)`,
+    `Non-Infeksius: ${nonQty} kantong (${nonKg} kg)`,
+    `Benda Tajam / Safety Box: ${tjmQty} box (${tjmKg} kg)`,
+    `Farmasi / B3: ${farQty} kantong (${farKg} kg)`,
+    `Organik / Kompos: ${komQty} kantong (${komKg} kg)`,
+    `Daur Ulang: ${daurQty} kantong (${daurKg} kg)`,
+    `Total Berat: ${totalKg} kg`,
+    `Temuan Salah Pembuangan: ${mismatch}${mismatchDetail ? ' — ' + mismatchDetail : ''}`,
+    extraNote ? `Catatan: ${extraNote}` : ''
+  ].filter(Boolean).join('\n');
+
+  const btn = document.getElementById('btn-submit-sampah');
+  if (btn) { btn.disabled = true; btn.textContent = 'Menyimpan...'; }
+  try {
+    const payload = {
+      unit_id: unitObj.id,
+      unit_name: unitObj.unit_name,
+      inspector_name: staffName,
+      inspector_role: currentUser?.role || 'petugas',
+      shift: `Sampah Rutin • ${jamNow} WIB`,
+      readiness_score: mismatch === 'Ada Temuan' ? 50 : 100,
+      final_status: mismatch === 'Ada Temuan' ? 'kotor' : 'siap',
+      duration_seconds: 0,
+      checklist_data: [
+        { item: `Status: ${collected}`, checked: collected === 'Sudah Diambil' },
+        { item: `Infeksius: ${infQty} ktg / ${infKg} kg`, checked: true },
+        { item: `Non-Infeksius: ${nonQty} ktg / ${nonKg} kg`, checked: true },
+        { item: `Benda Tajam: ${tjmQty} box / ${tjmKg} kg`, checked: true },
+        { item: `Farmasi/B3: ${farQty} ktg / ${farKg} kg`, checked: true },
+        { item: `Organik/Kompos: ${komQty} ktg / ${komKg} kg`, checked: true },
+        { item: `Daur Ulang: ${daurQty} ktg / ${daurKg} kg`, checked: true },
+        { item: `Temuan Limbah: ${mismatch}${mismatchDetail ? ' (' + mismatchDetail + ')' : ''}`, checked: mismatch === 'Tidak Ada' }
+      ],
+      notes: composeNotesWithMetadata(staffName, `Sampah Rutin (${collected})`, `Total ${totalKg} kg`, summaryLines),
+      photo_room_url: null,
+      photo_toilet_url: null
+    };
+    const { data: ins, error } = await db.from('room_inspections').insert([payload]).select();
+    if (error) return alert('Gagal menyimpan laporan sampah: ' + error.message);
+    if (ins?.[0]) markEventAsSpoken(getReportEventKey(ins[0]));
+    await logAuditEvent('Pengambilan Sampah Rutin', unitObj.unit_name, `${collected} • Total ${totalKg} kg • Temuan: ${mismatch}`);
+    document.getElementById('sampah-rutin-form')?.reset();
+    await loadAllData();
+    renderWasteHistoryList();
+    alert(`Laporan pengambilan sampah untuk ${unitObj.unit_name} berhasil disimpan.`);
+  } finally {
+    if (btn) { btn.disabled = false; btn.textContent = 'Simpan Laporan Pengambilan Sampah'; }
+  }
+}
+
+function renderWasteHistoryList() {
+  const list = document.getElementById('sampah-history-list');
+  if (!list) return;
+  const logs = inspectionsData.filter(r => isWasteRecord(r)).slice(0, 30);
+  if (!logs.length) {
+    list.innerHTML = '<p class="text-center py-4 text-xs text-slate-400 font-semibold">Belum ada catatan pengambilan sampah rutin.</p>';
+    return;
+  }
+  list.innerHTML = logs.map(r => {
+    const clean = cleanDisplayNotes(r.notes || '');
+    const hasMismatch = String(r.notes || '').includes('Ada Temuan');
+    return `
+      <div class="rounded-2xl border ${hasMismatch ? 'border-rose-200 bg-rose-50/50' : 'border-slate-200 bg-white'} p-3 space-y-1">
+        <div class="flex items-center justify-between gap-2">
+          <p class="text-xs font-extrabold text-slate-900">${escapeHtml(r.unit_name || '-')} <span class="text-[10px] font-semibold text-slate-500">• ${escapeHtml(r.inspector_name || '-')}</span></p>
+          <span class="text-[9.5px] font-extrabold px-2 py-0.5 rounded-full ${hasMismatch ? 'bg-rose-100 text-rose-800' : 'bg-emerald-100 text-emerald-800'}">${hasMismatch ? 'Ada Temuan' : 'Sesuai'}</span>
+        </div>
+        <p class="text-[10px] text-slate-500">${escapeHtml(formatDate(r.created_at))}</p>
+        <pre class="whitespace-pre-wrap font-sans text-[11px] text-slate-700 leading-relaxed">${escapeHtml(clean)}</pre>
+      </div>
+    `;
+  }).join('');
+}
+
 // ==================== NAVIGASI DINAMIS BERDASARKAN ROLE & MATRIKS PERMISSION ====================
 function configureNavigationByRole() {
   ensureRepairNavigationAndSection();
@@ -4025,6 +4536,7 @@ function configureNavigationByRole() {
     { id: 'nav-item-repair-request', perm: 'tab_repair_request' },
     { id: 'nav-item-dapur', perm: 'tab_dapur' },
     { id: 'nav-item-security', perm: 'tab_security' },
+    { id: 'nav-item-sampah', perm: 'tab_sampah' },
     { id: null, tab: 'analytics', perm: 'tab_analytics' },
     { id: 'nav-item-master', perm: 'tab_master' }
   ];
@@ -4035,7 +4547,7 @@ function configureNavigationByRole() {
       ? document.getElementById(cfg.id)
       : Array.from(document.querySelectorAll('.nav-btn')).find(b => b.dataset.tab === cfg.tab);
     if (!el) return;
-    const allowed = hasRolePermission(cfg.perm);
+    const allowed = cfg.id === 'nav-item-sampah' ? (useWasteMenu && hasRolePermission(cfg.perm)) : hasRolePermission(cfg.perm);
     el.classList.toggle('hidden', !allowed);
     if (allowed) visibleCount++;
   });
@@ -4060,6 +4572,7 @@ function getDefaultTabForCurrentUser() {
   if (hasRolePermission('tab_repair_request')) return 'repair-request';
   if (hasRolePermission('tab_dapur')) return 'dapur';
   if (hasRolePermission('tab_security')) return 'security';
+  if (useWasteMenu && hasRolePermission('tab_sampah')) return 'sampah';
   if (hasRolePermission('tab_analytics')) return 'analytics';
   if (hasRolePermission('tab_master')) return 'master';
   return 'dashboard';
@@ -4075,6 +4588,7 @@ async function switchTab(tabName, fromPopState = false, skipAutoPrefill = false,
     'repair-request': 'tab_repair_request',
     dapur: 'tab_dapur',
     security: 'tab_security',
+    sampah: 'tab_sampah',
     analytics: 'tab_analytics',
     master: 'tab_master'
   };
@@ -4123,6 +4637,10 @@ async function switchTab(tabName, fromPopState = false, skipAutoPrefill = false,
   }
   if (tabName === 'dapur') renderDapurDashboard();
   if (tabName === 'security') renderSecurityDashboard();
+  if (tabName === 'sampah') {
+    populateSampahUnitDropdown();
+    renderWasteHistoryList();
+  }
   if (tabName === 'analytics') renderAnalytics();
   if (tabName === 'master') {
     renderApprovalToggleCard();
@@ -4217,6 +4735,7 @@ async function enterApp() {
   const startTab = savedTab || getDefaultTabForCurrentUser();
   await switchTab(startTab, true);
   await loadAllData();
+  await applyPendingGoto();
   syncDeviceRoleToCache(currentUser.role);
   startRealtimeReportListener();
   ensurePushSubscription(false);
@@ -4238,8 +4757,36 @@ async function logout() {
   location.reload();
 }
 
+async function applyPendingGoto() {
+  let raw = null;
+  try {
+    raw = JSON.parse(sessionStorage.getItem('ck_pending_goto') || 'null');
+    sessionStorage.removeItem('ck_pending_goto');
+  } catch (e) {}
+  if (!raw || !raw.tab) return;
+  const targetTab = String(raw.tab).replace(/[^a-z-]/gi, '').toLowerCase();
+  const allowedTabs = ['dashboard', 'inspect', 'repair', 'maintenance', 'repair-request', 'dapur', 'security', 'sampah', 'analytics', 'master'];
+  if (!allowedTabs.includes(targetTab)) return;
+  await switchTab(targetTab, true);
+  if (raw.unit) {
+    const unitVal = String(raw.unit);
+    setTimeout(() => {
+      const sel = document.getElementById(targetTab === 'repair' ? 'repair-unit' : (targetTab === 'sampah' ? 'sampah-unit' : 'unit-select'));
+      if (sel && Array.from(sel.options).some(o => String(o.value) === unitVal)) {
+        sel.value = unitVal;
+      }
+    }, 150);
+  }
+}
+
 window.addEventListener('DOMContentLoaded', async () => {
   const params = new URLSearchParams(window.location.search);
+  const gotoTab = params.get('goto');
+  const gotoUnit = params.get('unit') || '';
+  if (gotoTab) {
+    sessionStorage.setItem('ck_pending_goto', JSON.stringify({ tab: gotoTab, unit: gotoUnit }));
+    try { window.history.replaceState({}, document.title, window.location.pathname); } catch (e) {}
+  }
   const reportCode = params.get('l') || params.get('laporan');
   if (reportCode) {
     loadPublicReport(reportCode);
@@ -4818,12 +5365,14 @@ function openMasterEdit(kind, id) {
   if (kind === 'user') {
     html += masterFieldRow('Nama Lengkap', `<input id="me-fullname" class="${masterEditInputCls}" maxlength="60" required value="${escapeHtml(rec.full_name || '')}" />`);
     html += masterFieldRow('Username Login', `<input id="me-username" class="${masterEditInputCls}" maxlength="35" required value="${escapeHtml(rec.username || '')}" />`);
+    html += masterFieldRow('No. WhatsApp (untuk notif WA)', `<input id="me-phone" type="tel" class="${masterEditInputCls}" maxlength="20" placeholder="0812xxxx / 62812xxxx" value="${escapeHtml(waPhonesMap[String(rec.username || '').toLowerCase()] || '')}" />`);
     html += masterFieldRow('Role / Jabatan', `<select id="me-role" class="${masterEditInputCls}">${['petugas','teknisi','perawat','dapur','security','manajemen'].map(r => `<option value="${r}" ${r === rec.role ? 'selected' : ''}>${roleLabel(r)}</option>`).join('')}</select>`);
     html += masterFieldRow('Status Akun', `<select id="me-active" class="${masterEditInputCls}"><option value="true" ${rec.is_active !== false ? 'selected' : ''}>● Aktif (Bisa Login)</option><option value="false" ${rec.is_active === false ? 'selected' : ''}>● Nonaktif (Blokir Login)</option></select>`);
     html += masterFieldRow('Password Baru (kosongkan jika tidak berubah)', `<input id="me-password" type="password" class="${masterEditInputCls}" maxlength="64" placeholder="Minimal 6 karakter..." autocomplete="new-password" />`);
   } else if (kind === 'unit') {
     html += masterFieldRow('Kode Kamar', `<input id="me-code" class="${masterEditInputCls}" maxlength="20" value="${escapeHtml(rec.unit_code || '')}" />`);
-    html += masterFieldRow('Nama Kamar', `<input id="me-name" class="${masterEditInputCls}" maxlength="50" value="${escapeHtml(rec.unit_name || '')}" />`);
+    html += masterFieldRow('Nama Kamar / Ruangan', `<input id="me-name" class="${masterEditInputCls}" maxlength="50" value="${escapeHtml(rec.unit_name || '')}" />`);
+    html += masterFieldRow('Tipe Unit', `<select id="me-unittype" class="${masterEditInputCls}"><option value="kamar" ${getUnitType(rec.id) === 'kamar' ? 'selected' : ''}>Kamar Rawat Inap</option><option value="ruangan" ${getUnitType(rec.id) === 'ruangan' ? 'selected' : ''}>Ruangan</option></select>`);
     html += masterFieldRow('Lantai', `<input id="me-floor" class="${masterEditInputCls}" maxlength="25" value="${escapeHtml(rec.floor || '')}" />`);
   } else if (kind === 'shift') {
     html += masterFieldRow('Nama Shift', `<input id="me-name" class="${masterEditInputCls}" maxlength="40" value="${escapeHtml(rec.name || '')}" />`);
@@ -4880,6 +5429,8 @@ document.getElementById('form-master-edit')?.addEventListener('submit', async (e
       const newUsername = sanitizeInput(document.getElementById('me-username')?.value || rec.username, 35).toLowerCase();
       const role = sanitizeInput(document.getElementById('me-role').value, 24).toLowerCase();
       const isActive = document.getElementById('me-active')?.value !== 'false';
+      const phoneRaw = document.getElementById('me-phone')?.value || '';
+      const normPhone = normalizeWaPhone(phoneRaw);
       const password = String(document.getElementById('me-password').value || '').trim();
 
       if (fullName.length < 2) return alert('Nama lengkap minimal 2 karakter.');
@@ -4930,13 +5481,23 @@ document.getElementById('form-master-edit')?.addEventListener('submit', async (e
       } else {
         await logAuditEvent('Edit Akun Pengguna', newUsername, `Role: ${roleLabel(role)}, Aktif: ${isActive}`);
       }
+      const oldUname = String(rec.username || '').toLowerCase();
+      if (oldUname && oldUname !== newUsername) delete waPhonesMap[oldUname];
+      if (normPhone) waPhonesMap[newUsername] = normPhone;
+      else delete waPhonesMap[newUsername];
+      localStorage.setItem('ck_wa_phones_v10', JSON.stringify(waPhonesMap));
+      await upsertSystemConfigItem(WA_PHONES_KEY, JSON.stringify(waPhonesMap));
     } else if (kind === 'unit') {
       const code = sanitizeInput(document.getElementById('me-code').value, 20);
       const name = sanitizeInput(document.getElementById('me-name').value, 50);
+      const unitType = document.getElementById('me-unittype')?.value === 'ruangan' ? 'ruangan' : 'kamar';
       const floor = sanitizeInput(document.getElementById('me-floor').value, 25);
       const { error } = await db.from('master_units').update({ unit_code: code, unit_name: name, floor }).eq('id', id);
-      if (error) return alert('Gagal memperbarui unit kamar: ' + error.message);
-      await logAuditEvent('Edit Unit Kamar', name, `Kode ${code}`);
+      if (error) return alert('Gagal memperbarui unit: ' + error.message);
+      unitTypesMap[String(id)] = unitType;
+      localStorage.setItem('ck_unit_types_v10', JSON.stringify(unitTypesMap));
+      await upsertSystemConfigItem(UNIT_TYPES_KEY, JSON.stringify(unitTypesMap));
+      await logAuditEvent('Edit Unit Kamar/Ruangan', name, `Kode ${code} • ${unitType}`);
     } else if (kind === 'shift') {
       const name = sanitizeInput(document.getElementById('me-name').value, 40);
       const hours = sanitizeInput(document.getElementById('me-hours').value, 30);
@@ -4992,6 +5553,7 @@ document.getElementById('form-add-user')?.addEventListener('submit', async (e) =
   const fullName = sanitizeInput(document.getElementById('new-user-fullname').value, 60);
   const username = sanitizeInput(document.getElementById('new-user-username').value, 35).toLowerCase();
   const password = String(document.getElementById('new-user-password').value || '').trim();
+  const phoneNorm = normalizeWaPhone(document.getElementById('new-user-phone')?.value || '');
   const role = sanitizeInput(document.getElementById('new-user-role').value, 24).toLowerCase();
 
   if (fullName.length < 2) return showError('Nama lengkap minimal 2 karakter.');
@@ -5052,6 +5614,11 @@ document.getElementById('form-add-user')?.addEventListener('submit', async (e) =
       return;
     }
 
+    if (phoneNorm) {
+      waPhonesMap[username] = phoneNorm;
+      localStorage.setItem('ck_wa_phones_v10', JSON.stringify(waPhonesMap));
+      await upsertSystemConfigItem(WA_PHONES_KEY, JSON.stringify(waPhonesMap));
+    }
     await logAuditEvent('Tambah Akun Pengguna', username, `Role: ${roleLabel(role)}`);
     e.target.reset();
     await loadAllData();
@@ -5078,6 +5645,7 @@ function renderUsers() {
       <div class="min-w-0">
         <p class="text-xs font-extrabold text-slate-900 break-words">${escapeHtml(u.full_name)} <span class="text-[10px] font-bold text-slate-400">(@${escapeHtml(u.username)})</span></p>
         <span class="master-list-chip bg-indigo-50 text-indigo-700 mt-1">${escapeHtml(roleLabel(u.role))}</span>
+        ${waPhonesMap[String(u.username || '').toLowerCase()] ? `<span class="master-list-chip bg-emerald-50 text-emerald-700 mt-1 ml-1">WA: +${escapeHtml(waPhonesMap[String(u.username || '').toLowerCase()])}</span>` : ''}
         ${isSelf ? '<span class="master-list-chip bg-teal-50 text-teal-700 mt-1 ml-1">Akun Anda</span>' : ''}
         ${noLogin ? '<span class="master-list-chip bg-amber-50 text-amber-700 mt-1 ml-1">Login belum aktif — isi Password Baru lewat Edit</span>' : ''}
       </div>
@@ -5096,9 +5664,15 @@ document.getElementById('form-add-unit')?.addEventListener('submit', async (e) =
   const code = sanitizeInput(document.getElementById('unit-code').value, 20);
   const name = sanitizeInput(document.getElementById('unit-name').value, 50);
   const floor = sanitizeInput(document.getElementById('unit-floor').value, 25);
-  const { error } = await db.from('master_units').insert([{ unit_code: code, unit_name: name, floor, status: 'kosong' }]);
-  if (error) return alert('Gagal menambah unit kamar: ' + error.message);
-  await logAuditEvent('Tambah Unit Kamar', name, `Kode ${code} • ${floor}`);
+  const unitType = document.getElementById('unit-type-select')?.value === 'ruangan' ? 'ruangan' : 'kamar';
+  const { data: insertedUnits, error } = await db.from('master_units').insert([{ unit_code: code, unit_name: name, floor, status: 'kosong' }]).select();
+  if (error) return alert('Gagal menambah unit: ' + error.message);
+  if (insertedUnits?.[0]?.id) {
+    unitTypesMap[String(insertedUnits[0].id)] = unitType;
+    localStorage.setItem('ck_unit_types_v10', JSON.stringify(unitTypesMap));
+    await upsertSystemConfigItem(UNIT_TYPES_KEY, JSON.stringify(unitTypesMap));
+  }
+  await logAuditEvent('Tambah Unit Kamar/Ruangan', name, `Kode ${code} • ${unitType} • ${floor}`);
   e.target.reset();
   await loadAllData();
 });
@@ -5126,7 +5700,7 @@ function renderMasterUnits() {
     <div class="master-list-row">
       <div class="min-w-0">
         <p class="text-xs font-extrabold text-slate-900 truncate">
-          <span class="master-list-chip bg-slate-200 text-slate-700 mr-1.5">${escapeHtml(u.unit_code)}</span>${escapeHtml(u.unit_name)}
+          <span class="master-list-chip bg-slate-200 text-slate-700 mr-1.5">${escapeHtml(u.unit_code)}</span><span class="master-list-chip ${getUnitType(u.id) === 'ruangan' ? 'bg-violet-100 text-violet-700' : 'bg-sky-50 text-sky-700'} mr-1.5">${getUnitType(u.id) === 'ruangan' ? 'Ruangan' : 'Kamar'}</span>${escapeHtml(u.unit_name)}
         </p>
         <p class="text-[10.5px] text-slate-500 mt-1">Lantai: ${escapeHtml(u.floor || '-')}</p>
       </div>
@@ -5938,6 +6512,7 @@ function renderAnalytics() {
   renderNurseResponseTable(rows);
   renderComplianceTable(rows);
   renderRepairTable(rows);
+  renderWasteAnalyticsSection(rows);
 
   const histEl = document.getElementById('history-list');
   if (histEl) {
@@ -5984,6 +6559,7 @@ function getFilteredExportRows() {
   const end = new Date(ey, em - 1, new Date(ey, em, 0).getDate(), 23, 59, 59);
   return (inspectionsData || []).filter(r => {
     if (!r || !r.created_at) return false;
+    if (!useWasteMenu && isWasteRecord(r)) return false;
     const d = new Date(r.created_at);
     if (isNaN(d) || d < start || d > end) return false;
     if (unit !== 'all' && normalizeText(r.unit_name) !== normalizeText(unit)) return false;
@@ -6010,6 +6586,7 @@ function previewRowType(r) {
   }
   if (isDapurMealRecord(r)) return { label: 'Penyajian Makanan', cls: 'bg-amber-50 text-amber-700' };
   if (isDapurInfoRecord(r)) return { label: 'Info Dapur', cls: 'bg-orange-50 text-orange-700' };
+  if (isWasteRecord(r)) return { label: 'Sampah Rutin', cls: 'bg-emerald-50 text-emerald-700' };
   return { label: 'Ceklis Kebersihan', cls: 'bg-teal-50 text-teal-700' };
 }
 
@@ -6100,6 +6677,13 @@ function buildExportPreviewHtml(rows, mode) {
     html += `</tbody></table></div></div>`;
   }
 
+  if (useWasteMenu) {
+    const wRows = rows.filter(r => isWasteRecord(r));
+    if (wRows.length) {
+      html += buildWasteRecapHtml(wRows);
+    }
+  }
+
   if (!rows.length) {
     html = `<div class="bg-white rounded-2xl border border-dashed border-slate-300 p-8 text-center space-y-2">
       <p class="text-sm font-extrabold text-slate-700">Tidak ada data pada filter ini</p>
@@ -6107,6 +6691,180 @@ function buildExportPreviewHtml(rows, mode) {
     </div>`;
   }
   return html;
+}
+
+function summarizeWasteRows(wasteRows) {
+  const sum = {
+    count: wasteRows.length,
+    infQty: 0, infKg: 0,
+    nonQty: 0, nonKg: 0,
+    tjmQty: 0, tjmKg: 0,
+    farQty: 0, farKg: 0,
+    komQty: 0, komKg: 0,
+    daurQty: 0, daurKg: 0,
+    totalKg: 0,
+    mismatchCount: 0
+  };
+  wasteRows.forEach(r => {
+    const w = parseWasteRecordData(r);
+    sum.infQty += w.infQty; sum.infKg += w.infKg;
+    sum.nonQty += w.nonQty; sum.nonKg += w.nonKg;
+    sum.tjmQty += w.tjmQty; sum.tjmKg += w.tjmKg;
+    sum.farQty += w.farQty; sum.farKg += w.farKg;
+    sum.komQty += w.komQty; sum.komKg += w.komKg;
+    sum.daurQty += w.daurQty; sum.daurKg += w.daurKg;
+    sum.totalKg += w.totalKg;
+    if (w.mismatch === 'Ada Temuan') sum.mismatchCount++;
+  });
+  Object.keys(sum).forEach(k => {
+    if (k.endsWith('Kg')) sum[k] = +sum[k].toFixed(2);
+  });
+  return sum;
+}
+
+function buildWasteRecapHtml(wasteRows) {
+  const s = summarizeWasteRows(wasteRows);
+  return `
+    <div class="space-y-2 pt-2">
+      <div class="flex items-center justify-between gap-2">
+        <h4 class="text-[11px] font-extrabold text-emerald-900">Rekap Pengambilan Sampah Rutin (${s.count} Laporan • Total ${s.totalKg} Kg)</h4>
+        <span class="text-[10px] font-extrabold ${s.mismatchCount ? 'text-rose-700' : 'text-emerald-700'}">Temuan Salah Pilah: ${s.mismatchCount}</span>
+      </div>
+      <div class="grid grid-cols-2 sm:grid-cols-3 gap-1.5 text-[10px]">
+        <div class="rounded-lg bg-amber-50 border border-amber-200 px-2.5 py-1.5">Infeksius: <strong>${s.infKg} kg</strong> (${s.infQty} ktg)</div>
+        <div class="rounded-lg bg-slate-50 border border-slate-200 px-2.5 py-1.5">Non-Infeksius: <strong>${s.nonKg} kg</strong> (${s.nonQty} ktg)</div>
+        <div class="rounded-lg bg-orange-50 border border-orange-200 px-2.5 py-1.5">Benda Tajam: <strong>${s.tjmKg} kg</strong> (${s.tjmQty} box)</div>
+        <div class="rounded-lg bg-purple-50 border border-purple-200 px-2.5 py-1.5">Farmasi / B3: <strong>${s.farKg} kg</strong> (${s.farQty} ktg)</div>
+        <div class="rounded-lg bg-emerald-50 border border-emerald-200 px-2.5 py-1.5">Organik / Kompos: <strong>${s.komKg} kg</strong> (${s.komQty} ktg)</div>
+        <div class="rounded-lg bg-sky-50 border border-sky-200 px-2.5 py-1.5">Daur Ulang: <strong>${s.daurKg} kg</strong> (${s.daurQty} ktg)</div>
+      </div>
+      <div class="overflow-x-auto rounded-xl border border-slate-200">
+        <table class="w-full text-[10px]">
+          <thead><tr class="bg-emerald-50 text-emerald-950">
+            <th class="px-2 py-1.5 text-left font-extrabold">Tanggal</th>
+            <th class="px-2 py-1.5 text-left font-extrabold">Kamar/Ruangan</th>
+            <th class="px-2 py-1.5 text-left font-extrabold">Petugas</th>
+            <th class="px-2 py-1.5 text-left font-extrabold">Status</th>
+            <th class="px-2 py-1.5 text-right font-extrabold">Inf (Kg)</th>
+            <th class="px-2 py-1.5 text-right font-extrabold">Non-Inf (Kg)</th>
+            <th class="px-2 py-1.5 text-right font-extrabold">Tajam (Kg)</th>
+            <th class="px-2 py-1.5 text-right font-extrabold">Farmasi (Kg)</th>
+            <th class="px-2 py-1.5 text-right font-extrabold">Kompos (Kg)</th>
+            <th class="px-2 py-1.5 text-right font-extrabold">Daur (Kg)</th>
+            <th class="px-2 py-1.5 text-right font-extrabold">Total (Kg)</th>
+            <th class="px-2 py-1.5 text-left font-extrabold">Temuan</th>
+          </tr></thead>
+          <tbody>
+            ${wasteRows.map(r => {
+              const w = parseWasteRecordData(r);
+              return `<tr class="border-t border-slate-100">
+                <td class="px-2 py-1 whitespace-nowrap">${escapeHtml(formatPreviewDate(r.created_at))}</td>
+                <td class="px-2 py-1 font-bold">${escapeHtml(r.unit_name || '-')}</td>
+                <td class="px-2 py-1">${escapeHtml(r.inspector_name || '-')}</td>
+                <td class="px-2 py-1">${escapeHtml(w.collected)}</td>
+                <td class="px-2 py-1 text-right">${w.infKg}</td>
+                <td class="px-2 py-1 text-right">${w.nonKg}</td>
+                <td class="px-2 py-1 text-right">${w.tjmKg}</td>
+                <td class="px-2 py-1 text-right">${w.farKg}</td>
+                <td class="px-2 py-1 text-right">${w.komKg}</td>
+                <td class="px-2 py-1 text-right">${w.daurKg}</td>
+                <td class="px-2 py-1 text-right font-extrabold">${w.totalKg}</td>
+                <td class="px-2 py-1 ${w.mismatch === 'Ada Temuan' ? 'text-rose-700 font-bold' : 'text-emerald-700'}">${escapeHtml(w.mismatch)}${w.mismatchDetail ? ': ' + escapeHtml(w.mismatchDetail) : ''}</td>
+              </tr>`;
+            }).join('')}
+          </tbody>
+        </table>
+      </div>
+    </div>
+  `;
+}
+
+function renderWasteAnalyticsSection(rows) {
+  const analyticsTab = document.getElementById('tab-analytics');
+  if (!analyticsTab) return;
+  let sec = document.getElementById('analytics-waste-section');
+  if (!sec) {
+    sec = document.createElement('div');
+    sec.id = 'analytics-waste-section';
+    sec.className = 'glass-card rounded-3xl p-4 sm:p-5 shadow-sm border border-emerald-200 space-y-3';
+    const histEl = document.getElementById('history-list');
+    const histCard = histEl?.closest('.glass-card');
+    if (histCard && histCard.parentElement === analyticsTab) {
+      analyticsTab.insertBefore(sec, histCard);
+    } else {
+      analyticsTab.appendChild(sec);
+    }
+  }
+
+  if (!useWasteMenu) {
+    sec.classList.add('hidden');
+    sec.innerHTML = '';
+    return;
+  }
+
+  sec.classList.remove('hidden');
+  const wasteRows = (rows || []).filter(r => isWasteRecord(r));
+  const s = summarizeWasteRows(wasteRows);
+
+  sec.innerHTML = `
+    <div class="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 pb-3">
+      <div>
+        <span class="text-[10px] font-extrabold uppercase tracking-wider text-emerald-700">Analitik Sanitasi &amp; Limbah RS</span>
+        <h3 class="text-sm font-extrabold text-slate-900">Rekap Pengambilan Sampah Rutin</h3>
+        <p class="text-[10.5px] text-slate-500">Data otomatis mengikuti filter unit &amp; periode bulan di atas.</p>
+      </div>
+      <div class="flex items-center gap-1.5">
+        <button type="button" onclick="openWasteExportPreview('pdf')" class="px-3 py-1.5 bg-rose-600 hover:bg-rose-700 text-white rounded-xl text-[10.5px] font-extrabold shadow-sm">Pratinjau &amp; PDF</button>
+        <button type="button" onclick="openWasteExportPreview('excel')" class="px-3 py-1.5 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl text-[10.5px] font-extrabold shadow-sm">Ekspor Excel</button>
+      </div>
+    </div>
+
+    <div class="grid grid-cols-2 sm:grid-cols-4 gap-2 text-xs">
+      <div class="p-2.5 rounded-2xl bg-slate-50 border border-slate-200">
+        <span class="text-[10px] text-slate-500 font-bold block">Total Pengambilan</span>
+        <strong class="text-slate-900">${s.count} Catatan</strong>
+      </div>
+      <div class="p-2.5 rounded-2xl bg-emerald-50 border border-emerald-200">
+        <span class="text-[10px] text-emerald-700 font-bold block">Total Berat Sampah</span>
+        <strong class="text-emerald-800">${s.totalKg} Kg</strong>
+      </div>
+      <div class="p-2.5 rounded-2xl bg-green-50 border border-green-200">
+        <span class="text-[10px] text-green-700 font-bold block">Organik / Kompos</span>
+        <strong class="text-green-800">${s.komKg} Kg (${s.komQty} ktg)</strong>
+      </div>
+      <div class="p-2.5 rounded-2xl ${s.mismatchCount ? 'bg-rose-50 border-rose-200' : 'bg-slate-50 border-slate-200'}">
+        <span class="text-[10px] ${s.mismatchCount ? 'text-rose-700' : 'text-slate-500'} font-bold block">Temuan Salah Pilah</span>
+        <strong class="${s.mismatchCount ? 'text-rose-800' : 'text-slate-900'}">${s.mismatchCount} Temuan</strong>
+      </div>
+    </div>
+
+    ${wasteRows.length ? buildWasteRecapHtml(wasteRows) : '<p class="text-center py-4 text-xs text-slate-400 font-semibold">Belum ada data pengambilan sampah pada filter ini.</p>'}
+  `;
+}
+
+function openWasteExportPreview(mode) {
+  if (!useWasteMenu) return alert('Menu Pengambilan Sampah Rutin sedang OFF.');
+  const rows = getFilteredExportRows().filter(r => isWasteRecord(r));
+  activeExportMode = mode === 'excel' ? 'excel' : 'pdf';
+  const body = document.getElementById('export-preview-body');
+  const title = document.getElementById('export-preview-title');
+  const subtitle = document.getElementById('export-preview-subtitle');
+  if (title) title.textContent = activeExportMode === 'excel' ? 'Pratinjau Ekspor Excel Sampah Rutin' : 'Pratinjau PDF Sampah Rutin';
+  if (subtitle) subtitle.textContent = exportPeriodLabel();
+  if (body) {
+    body.innerHTML = rows.length
+      ? `<div class="bg-white rounded-2xl border border-slate-200 p-3.5 space-y-3">
+          <div>
+            <h2 class="text-sm font-extrabold text-slate-900">Rekap Pengambilan Sampah Rutin — RS Khusus Bedah SS Medika</h2>
+            <p class="text-[11px] text-slate-500 font-semibold">${escapeHtml(exportPeriodLabel())}</p>
+          </div>
+          ${buildWasteRecapHtml(rows)}
+        </div>`
+      : `<div class="bg-white rounded-2xl border border-dashed border-slate-300 p-8 text-center text-xs font-bold text-slate-500">Belum ada data pengambilan sampah pada filter ini.</div>`;
+  }
+  const dl = document.getElementById('btn-confirm-export-download');
+  if (dl) dl.textContent = activeExportMode === 'excel' ? 'Unduh Excel' : 'Unduh PDF';
+  openModalWithHistory('modal-export-preview');
 }
 
 function openExportPreviewModal(mode) {
