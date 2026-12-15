@@ -4,7 +4,7 @@
 // Pengaturan Hak Akses Role, Sakelar Approval Ganda, & 5 Lapisan Keamanan
 // ============================================================================
 
-const APP_VERSION = '9.2';
+const APP_VERSION = '9.3';
 const SUPABASE_URL = 'https://ymxpxrrjxnujygabrhsg.supabase.co';
 const SUPABASE_ANON_KEY = 'sb_publishable_AXcmTZqRh9W-Qs0yoEcUdQ_bxLpar50';
 const AUTH_EMAIL_DOMAIN = '@ssmedika.local';
@@ -4210,6 +4210,140 @@ function initExportPeriodInputs() {
   }
 }
 
+let analyticsTrafficChart = null;
+
+function avgNumeric(arr) {
+  const nums = arr.filter(n => typeof n === 'number' && !isNaN(n));
+  return nums.length ? nums.reduce((a, b) => a + b, 0) / nums.length : null;
+}
+function formatDurationSeconds(sec) {
+  const s = Math.round(Number(sec) || 0);
+  if (!s) return '0 Detik';
+  const m = Math.floor(s / 60), r = s % 60;
+  if (m && r) return `${m} Menit ${r} Detik`;
+  if (m) return `${m} Menit`;
+  return `${r} Detik`;
+}
+
+function renderTrafficChart() {
+  const canvas = document.getElementById('chart-status');
+  if (!canvas) return;
+  const days = [];
+  const now = new Date();
+  for (let i = 6; i >= 0; i--) days.push(new Date(now.getFullYear(), now.getMonth(), now.getDate() - i));
+  const labels = days.map(d => d.toLocaleDateString('id-ID', { day: '2-digit', month: 'short' }));
+  const counts = days.map(d => {
+    const key = getLocalYmd(d.toISOString());
+    return inspectionsData.filter(r => r.created_at && getLocalYmd(r.created_at) === key).length;
+  });
+
+  if (typeof Chart !== 'undefined') {
+    if (analyticsTrafficChart) { analyticsTrafficChart.destroy(); analyticsTrafficChart = null; }
+    analyticsTrafficChart = new Chart(canvas.getContext('2d'), {
+      type: 'bar',
+      data: {
+        labels,
+        datasets: [{
+          label: 'Aktivitas',
+          data: counts,
+          backgroundColor: counts.map(v => v ? 'rgba(13,148,136,0.85)' : 'rgba(148,163,184,0.22)'),
+          borderRadius: 8,
+          borderSkipped: false,
+          maxBarThickness: 26
+        }]
+      },
+      options: {
+        responsive: true,
+        maintainAspectRatio: false,
+        plugins: {
+          legend: { display: false },
+          title: { display: true, text: 'Trafik Aktivitas 7 Hari Terakhir', font: { size: 10, weight: '800' }, color: '#334155', padding: { bottom: 6 } },
+          tooltip: { callbacks: { label: (c) => `${c.parsed.y} aktivitas` } }
+        },
+        scales: {
+          x: { grid: { display: false }, ticks: { font: { size: 9 }, color: '#64748b' } },
+          y: { beginAtZero: true, ticks: { precision: 0, font: { size: 9 }, color: '#64748b' }, grid: { color: '#f1f5f9' } }
+        }
+      }
+    });
+    return;
+  }
+
+  const ctx = canvas.getContext('2d');
+  const parent = canvas.parentElement || canvas;
+  canvas.width = parent.clientWidth || 320;
+  canvas.height = parent.clientHeight || 160;
+  ctx.clearRect(0, 0, canvas.width, canvas.height);
+  const max = Math.max(1, ...counts);
+  const bw = canvas.width / counts.length;
+  counts.forEach((v, i) => {
+    const h = (v / max) * (canvas.height - 38);
+    ctx.fillStyle = v ? '#0d9488' : '#e2e8f0';
+    ctx.fillRect(i * bw + bw * 0.25, canvas.height - 24 - h, bw * 0.5, h);
+    ctx.fillStyle = '#64748b';
+    ctx.font = '9px sans-serif';
+    ctx.fillText(labels[i].split(' ')[0], i * bw + bw * 0.28, canvas.height - 9);
+  });
+}
+
+function renderAnalyticsMasterTables() {
+  const checklists = getRoomChecklistReports();
+  const avgScore = avgNumeric(checklists.map(r => r.readiness_score));
+  const scoreEl = document.getElementById('analytic-pure-score');
+  if (scoreEl) scoreEl.textContent = avgScore === null ? '—' : `${Math.round(avgScore)}%`;
+
+  const avgSec = avgNumeric(checklists.map(r => r.duration_seconds));
+  const timeEl = document.getElementById('analytic-avg-time');
+  if (timeEl) timeEl.textContent = avgSec === null ? '—' : formatDurationSeconds(avgSec);
+
+  const usageBody = document.getElementById('room-usage-period-tbody');
+  if (usageBody) {
+    usageBody.innerHTML = unitsData.map(u => {
+      const eff = getEffectiveUnitStatus(u);
+      const terisi = eff !== 'kosong';
+      const aktivitas = inspectionsData.filter(r =>
+        String(r.unit_id || '') === String(u.id) || normalizeText(r.unit_name) === normalizeText(u.unit_name)
+      ).length;
+      return `<tr class="border-t border-slate-100">
+        <td class="py-1.5 font-bold text-slate-700">${escapeHtml(u.unit_name)}<span class="text-[9.5px] text-slate-400 font-semibold"> (${escapeHtml(u.unit_code || '-')})</span></td>
+        <td class="py-1.5 text-center">${terisi ? '<span class="text-emerald-600 font-extrabold">●</span>' : '<span class="text-slate-300">–</span>'}</td>
+        <td class="py-1.5 text-center">${eff === 'kosong' ? '<span class="text-sky-600 font-extrabold">●</span>' : '<span class="text-slate-300">–</span>'}</td>
+        <td class="py-1.5 text-right font-extrabold text-slate-700">${aktivitas}</td>
+      </tr>`;
+    }).join('') || '<tr><td colspan="4" class="py-2 text-center text-[10.5px] text-slate-400">Belum ada data kamar.</td></tr>';
+  }
+
+  const discBody = document.getElementById('discipline-tbody');
+  if (discBody) {
+    const byName = {};
+    inspectionsData.forEach(r => {
+      const name = String(r.inspector_name || '').trim() || 'Petugas';
+      if (!byName[name]) byName[name] = { total: 0, tepat: 0, ulang: 0, scores: [] };
+      const b = byName[name];
+      b.total++;
+      if (isRepairRecord(r)) {
+        if (getRepairTaskStatus(r) === 'selesai') b.tepat++;
+        if (getRepairTaskStatus(r) === 'menunggu') b.ulang++;
+      } else {
+        if (isInspectionOfficiallyApproved(r)) b.tepat++;
+        if (isRevisionRequested(r)) b.ulang++;
+      }
+      if (typeof r.readiness_score === 'number') b.scores.push(r.readiness_score);
+    });
+    const rows = Object.entries(byName).sort((a, b) => b[1].total - a[1].total).slice(0, 12);
+    discBody.innerHTML = rows.map(([name, b]) => {
+      const avg = avgNumeric(b.scores);
+      return `<tr class="border-t border-slate-100">
+        <td class="py-1.5 font-bold text-slate-700">${escapeHtml(name)}</td>
+        <td class="py-1.5 text-center font-extrabold text-slate-700">${b.total}</td>
+        <td class="py-1.5 text-center font-extrabold text-emerald-600">${b.tepat}</td>
+        <td class="py-1.5 text-center font-extrabold text-amber-600">${b.ulang}</td>
+        <td class="py-1.5 text-right font-extrabold text-indigo-600">${avg === null ? '–' : Math.round(avg) + '%'}</td>
+      </tr>`;
+    }).join('') || '<tr><td colspan="5" class="py-2 text-center text-[10.5px] text-slate-400">Belum ada aktivitas petugas.</td></tr>';
+  }
+}
+
 function renderAnalytics() {
   const countBadge = document.getElementById('export-filter-count');
   if (countBadge) countBadge.textContent = `${inspectionsData.length} Data`;
@@ -4221,6 +4355,9 @@ function renderAnalytics() {
   const siap = unitsData.filter(u => getEffectiveUnitStatus(u) === 'siap').length;
   const occEl = document.getElementById('analytic-occupancy');
   if (occEl) occEl.textContent = unitsData.length ? `${Math.round((siap / unitsData.length) * 100)}%` : '0%';
+
+  renderTrafficChart();
+  renderAnalyticsMasterTables();
 
   const histEl = document.getElementById('history-list');
   if (histEl) {

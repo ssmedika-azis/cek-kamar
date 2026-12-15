@@ -164,7 +164,11 @@
 
     /* ===== Caption status pada tombol aksi kamar (dasbor) ===== */
     .dash-action-caption { display: flex; align-items: center; gap: 0.35rem; font-size: 9.5px; font-weight: 800; padding: 0 0.1rem; }
-    .master-list-row { display: flex; align-items: center; justify-content: space-between; gap: 0.6rem; padding: 0.6rem 0.75rem; border-radius: 0.9rem; background: #f8fafc; border: 1px solid #eef2f7; }
+    .master-list-row { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; row-gap: 0.45rem; gap: 0.6rem; padding: 0.55rem 0.7rem; border-radius: 0.9rem; background: #f8fafc; border: 1px solid #eef2f7; }
+    .master-list-row > div:first-child, .master-list-row > span:first-child { min-width: 0; flex: 1 1 10.5rem; }
+    .master-list-row > div:last-child, .master-list-row > button { flex-shrink: 0; }
+    .master-list-row p { min-width: 0; }
+    .master-list-row .master-list-chip { white-space: nowrap; }
     .master-list-chip { display: inline-flex; align-items: center; font-size: 9px; font-weight: 800; padding: 1px 8px; border-radius: 9999px; }
 
     @keyframes badgePulse {
@@ -990,16 +994,22 @@
               <input type="hidden" id="edit-item-id" />
               <input type="text" id="item-name" required maxlength="100" placeholder="Nama item pengecekan kebersihan..." class="w-full px-3 py-2 rounded-xl bg-slate-50 border border-slate-200 text-xs font-bold outline-none focus:border-teal-400" />
               <div class="grid grid-cols-1 sm:grid-cols-2 gap-2">
-                <select id="item-cleaning-type" class="px-3 py-2 rounded-xl bg-slate-50 border border-slate-200 text-xs font-bold outline-none focus:border-teal-400">
-                  <option value="rutin">Jenis: Ceklis Rutin / Standar</option>
-                  <option value="pulang">Jenis: Ceklis Pasien Pulang</option>
-                </select>
-                <select id="item-category" class="px-3 py-2 rounded-xl bg-slate-50 border border-slate-200 text-xs font-bold outline-none focus:border-teal-400">
-                  <option value="Kamar">Area: Kamar</option>
-                  <option value="Toilet">Area: Toilet</option>
-                  <option value="Linen">Area: Linen &amp; Bed</option>
-                  <option value="Sanitasi">Area: Sanitasi</option>
-                </select>
+                <label class="block min-w-0">
+                  <span class="block text-[9.5px] font-extrabold text-slate-500 mb-0.5">Jenis Ceklis</span>
+                  <select id="item-cleaning-type" class="w-full px-3 py-2 rounded-xl bg-slate-50 border border-slate-200 text-xs font-bold outline-none focus:border-teal-400">
+                    <option value="rutin">Rutin / Standar</option>
+                    <option value="pulang">Pasien Pulang</option>
+                  </select>
+                </label>
+                <label class="block min-w-0">
+                  <span class="block text-[9.5px] font-extrabold text-slate-500 mb-0.5">Area Kamar</span>
+                  <select id="item-category" class="w-full px-3 py-2 rounded-xl bg-slate-50 border border-slate-200 text-xs font-bold outline-none focus:border-teal-400">
+                    <option value="Kamar">Kamar</option>
+                    <option value="Toilet">Toilet</option>
+                    <option value="Linen">Linen &amp; Bed</option>
+                    <option value="Sanitasi">Sanitasi</option>
+                  </select>
+                </label>
               </div>
               <label class="flex items-center gap-2 text-xs font-semibold text-slate-700"><input type="checkbox" id="item-critical" checked class="accent-teal-600" /> Wajib dicentang sebelum simpan</label>
               <button type="submit" id="btn-save-item" class="w-full py-2.5 bg-teal-600 hover:bg-teal-700 active:scale-[0.99] text-white rounded-xl text-xs font-extrabold flex items-center justify-center gap-1.5 shadow-sm transition">
@@ -1357,6 +1367,6 @@
     </div>
   </div>
 
-  <script src="app.js?v=9.2"></script>
+  <script src="app.js?v=9.3"></script>
 </body>
 </html>
