@@ -1639,9 +1639,16 @@ async function cancelRoomPreparation(unitId, unitName) {
 
   const canceler = currentUser?.full_name || 'Perawat';
   const jamReq = new Date().toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit' });
-  const siapkanRec = latestSiapkanRecordForUnit(unitId);
+  const latestPulang = latestPulangRecordForUnit(unitId);
+  const pulangTime = latestPulang ? new Date(latestPulang.created_at || 0).getTime() : 0;
+  const activeSiapkanList = inspectionsData.filter(r =>
+    r && String(r.unit_id) === String(unitId) &&
+    !isCancelledNurseRecord(r) &&
+    getNurseRequestTypeFromString((r.notes || '') + ' ' + (r.shift || '')).key === 'siapkan' &&
+    new Date(r.created_at || 0).getTime() >= pulangTime
+  );
 
-  if (siapkanRec) {
+  for (const siapkanRec of activeSiapkanList) {
     const cancelledNotes = `${siapkanRec.notes || ''}\n[Dibatalkan oleh: ${canceler} • ${jamReq} WIB]\n[REQ_CANCELLED: batalkan_kamar]`;
     await db.from('room_inspections').update({
       notes: cancelledNotes,
@@ -1663,11 +1670,12 @@ async function cancelRoomPreparation(unitId, unitName) {
     }).eq('id', tr.id);
   }
 
-  await db.from('master_units').update({
+  const { error: cancelUnitErr } = await db.from('master_units').update({
     status: 'kosong',
     last_checked_by: `Dibatalkan oleh ${canceler} (${jamReq})`,
     last_checked_at: new Date().toISOString()
   }).eq('id', unitId);
+  if (cancelUnitErr) return alert('Gagal membatalkan kamar: ' + cancelUnitErr.message);
 
   optimisticLockedUnitIds.delete(String(unitId));
   await logAuditEvent('Batalkan Kamar', unitName, `Persiapan kamar dibatalkan oleh ${canceler}`);
@@ -2264,6 +2272,11 @@ async function saveAndSendWhatsApp() {
   await processInspectionSubmit(true);
 }
 
+document.getElementById('inspection-form')?.addEventListener('submit', async (e) => {
+  e.preventDefault();
+  await processInspectionSubmit(false);
+});
+
 // ==================== INCOMING REALTIME HANDLER (SUARA 1X SAJA & SESUAI ROLE) ====================
 function handleIncomingNewReport(report) {
   if (!report || !report.id) return;
@@ -2377,7 +2390,7 @@ function renderDashboard() {
               <i data-lucide="bed-double" class="w-3.5 h-3.5"></i>
               <span>Siapkan Kamar</span>
             </button>`;
-    const btnBatalkan = (canSiapkan && locked && eff !== 'siap') ? `
+    const btnBatalkan = (canSiapkan && hasActiveRequest) ? `
             <button type="button" onclick="cancelRoomPreparation('${safeId}', '${safeUnitName}')"
               class="nurse-btn py-2 px-2 bg-rose-600 hover:bg-rose-700 text-white rounded-xl text-[10.5px] font-extrabold flex items-center justify-center gap-1 shadow-sm">
               <i data-lucide="x-circle" class="w-3.5 h-3.5"></i>
@@ -2492,9 +2505,10 @@ function applyNurseDashboardVisibility() {
                     <p class="text-xs font-extrabold text-slate-900">${escapeHtml(u.unit_code)} - ${safeUnit}</p>
                     <p class="text-[10.5px] text-slate-500">${escapeHtml(u.last_checked_by || '')}</p>
                   </div>
-                  <div class="flex gap-1.5">
+                  <div class="flex flex-wrap justify-end gap-1.5">
                     ${rep ? `<button type="button" onclick="openReportInForm('${escapeHtml(rep.id)}')" class="px-2.5 py-1.5 bg-indigo-600 text-white rounded-lg text-[10px] font-extrabold">Cek Form</button>` : ''}
                     <button type="button" onclick="approveUnitByManagement('${escapeHtml(u.id)}', '${safeUnit}')" class="px-2.5 py-1.5 bg-emerald-600 text-white rounded-lg text-[10px] font-extrabold">Approve</button>
+                    ${hasRolePermission('act_siapkan_kamar') ? `<button type="button" onclick="cancelRoomPreparation('${escapeHtml(u.id)}', '${safeUnit}')" class="px-2.5 py-1.5 bg-rose-600 text-white rounded-lg text-[10px] font-extrabold">Batalkan Kamar</button>` : ''}
                   </div>
                 </div>
               `;
@@ -3409,6 +3423,7 @@ async function switchTab(tabName, fromPopState = false, skipAutoPrefill = false)
   if (tabName === 'master') {
     renderApprovalToggleCard();
     renderRolePermissionsCard();
+    updateNotificationPermissionUI();
   }
 }
 
@@ -3500,6 +3515,7 @@ async function enterApp() {
   await loadAllData();
   startRealtimeReportListener();
   ensurePushSubscription(false);
+  updateNotificationPermissionUI();
 }
 
 async function logout() {
@@ -3856,7 +3872,18 @@ function clearPrefillFormState() {
   if (notesEl) notesEl.value = '';
 }
 function clearBottomFormReviewBar() { document.getElementById('bottom-review-actions')?.remove(); }
-function handleFeedbackStatusChange() {}
+function handleFeedbackStatusChange() {
+  const statusVal = document.getElementById('inspect-feedback-status')?.value || '';
+  const detailEl = document.getElementById('inspect-feedback-detail');
+  if (!detailEl) return;
+  if (statusVal.includes('Perbaikan')) {
+    detailEl.placeholder = 'Tuliskan bagian kamar yang wajib diperbaiki ulang...';
+    detailEl.classList.add('border-rose-400', 'bg-rose-50/40');
+  } else {
+    detailEl.placeholder = 'Opsional...';
+    detailEl.classList.remove('border-rose-400', 'bg-rose-50/40');
+  }
+}
 function togglePrefillChecklistDetail() { document.getElementById('prefill-checklist-summary-box')?.classList.toggle('hidden'); }
 function confirmRoomCleanedToNurse() { processInspectionSubmit(false); }
 
@@ -4283,7 +4310,8 @@ document.getElementById('form-add-unit')?.addEventListener('submit', async (e) =
   const code = sanitizeInput(document.getElementById('unit-code').value, 20);
   const name = sanitizeInput(document.getElementById('unit-name').value, 50);
   const floor = sanitizeInput(document.getElementById('unit-floor').value, 25);
-  await db.from('master_units').insert([{ unit_code: code, unit_name: name, floor, status: 'kosong' }]);
+  const { error } = await db.from('master_units').insert([{ unit_code: code, unit_name: name, floor, status: 'kosong' }]);
+  if (error) return alert('Gagal menambah unit kamar: ' + error.message);
   await logAuditEvent('Tambah Unit Kamar', name, `Kode ${code} • ${floor}`);
   e.target.reset();
   await loadAllData();
@@ -4294,7 +4322,8 @@ document.getElementById('form-add-shift')?.addEventListener('submit', async (e) 
   if (!isManagerRole()) return;
   const name = sanitizeInput(document.getElementById('shift-name').value, 40);
   const hours = sanitizeInput(document.getElementById('shift-hours').value, 30);
-  await db.from('master_items').insert([{ item_name: `${name}||${hours}`, category: SHIFT_CATEGORY_KEY, is_critical: false }]);
+  const { error } = await db.from('master_items').insert([{ item_name: `${name}||${hours}`, category: SHIFT_CATEGORY_KEY, is_critical: false }]);
+  if (error) return alert('Gagal menambah shift: ' + error.message);
   await logAuditEvent('Tambah Shift Kerja', name, hours);
   e.target.reset();
   await loadAllData();
@@ -4354,7 +4383,8 @@ document.getElementById('form-add-item')?.addEventListener('submit', async (e) =
   const cType = document.getElementById('item-cleaning-type').value;
   const area = document.getElementById('item-category').value;
   const critical = document.getElementById('item-critical').checked;
-  await db.from('master_items').insert([{ item_name: name, category: encodeItemCategoryMeta(cType, area), is_critical: critical }]);
+  const { error } = await db.from('master_items').insert([{ item_name: name, category: encodeItemCategoryMeta(cType, area), is_critical: critical }]);
+  if (error) return alert('Gagal menambah item checklist: ' + error.message);
   e.target.reset();
   await loadAllData();
 });
@@ -4394,7 +4424,8 @@ document.getElementById('form-add-tech-item')?.addEventListener('submit', async 
   if (!isManagerRole()) return;
   const name = sanitizeInput(document.getElementById('tech-item-name').value, 100);
   const critical = document.getElementById('tech-item-critical').checked;
-  await db.from('master_items').insert([{ item_name: name, category: TEKNISI_CHECKLIST_KEY, is_critical: critical }]);
+  const { error } = await db.from('master_items').insert([{ item_name: name, category: TEKNISI_CHECKLIST_KEY, is_critical: critical }]);
+  if (error) return alert('Gagal menambah item ceklis teknisi: ' + error.message);
   e.target.reset();
   await loadAllData();
 });
@@ -4403,7 +4434,8 @@ document.getElementById('form-add-damage-cat')?.addEventListener('submit', async
   e.preventDefault();
   if (!isManagerRole()) return;
   const name = sanitizeInput(document.getElementById('damage-cat-name').value, 80);
-  await db.from('master_items').insert([{ item_name: name, category: DAMAGE_CATEGORY_KEY, is_critical: false }]);
+  const { error } = await db.from('master_items').insert([{ item_name: name, category: DAMAGE_CATEGORY_KEY, is_critical: false }]);
+  if (error) return alert('Gagal menambah kategori kerusakan: ' + error.message);
   await logAuditEvent('Tambah Kategori Kerusakan', name, 'Teknisi');
   e.target.reset();
   await loadAllData();
@@ -4413,7 +4445,8 @@ document.getElementById('form-add-fix-cat')?.addEventListener('submit', async (e
   e.preventDefault();
   if (!isManagerRole()) return;
   const name = sanitizeInput(document.getElementById('fix-cat-name').value, 120);
-  await db.from('master_items').insert([{ item_name: name, category: FIX_CHECKLIST_KEY, is_critical: true }]);
+  const { error } = await db.from('master_items').insert([{ item_name: name, category: FIX_CHECKLIST_KEY, is_critical: true }]);
+  if (error) return alert('Gagal menambah item ceklis hasil perbaikan: ' + error.message);
   await logAuditEvent('Tambah Item Ceklis Hasil Perbaikan', name, 'Verifikasi Teknis');
   e.target.reset();
   await loadAllData();
@@ -5128,7 +5161,10 @@ function renderAnalytics() {
           <p class="text-xs font-extrabold text-slate-900 truncate">${escapeHtml(r.unit_name)}</p>
           <p class="text-[10.5px] text-slate-500 truncate">${escapeHtml(r.shift)} • ${escapeHtml(r.inspector_name)}</p>
         </div>
-        <button type="button" onclick="shareHistoryWaById('${escapeHtml(r.id)}')" class="shrink-0 px-2.5 py-1.5 bg-teal-600 text-white rounded-xl text-[10px] font-extrabold">WA</button>
+        <div class="shrink-0 flex items-center gap-1.5">
+          <button type="button" onclick="shareHistoryWaById('${escapeHtml(r.id)}')" class="px-2.5 py-1.5 bg-teal-600 text-white rounded-xl text-[10px] font-extrabold">WA</button>
+          ${(creatorDeleteUnlocked && isManagerRole()) ? `<button type="button" onclick="deleteHistoryReportById('${escapeHtml(r.id)}')" class="px-2.5 py-1.5 bg-rose-600 text-white rounded-xl text-[10px] font-extrabold">Hapus</button>` : ''}
+        </div>
       </div>
     `).join('');
   }
@@ -5145,6 +5181,7 @@ function handleSecretHistoryTap() {
     if (pin === CREATOR_PIN) {
       creatorDeleteUnlocked = !creatorDeleteUnlocked;
       document.getElementById('creator-mode-badge')?.classList.toggle('hidden', !creatorDeleteUnlocked);
+      renderAnalytics();
     }
   }
 }
@@ -5398,17 +5435,57 @@ function openNotificationDrawer() {
   openModalWithHistory('modal-notifications');
 }
 
+function updateNotificationPermissionUI() {
+  const lbl = document.getElementById('notif-status-label');
+  const dot = document.getElementById('notif-perm-dot');
+  const bar = document.getElementById('notif-permission-bar');
+  const btn = document.getElementById('btn-enable-notif-settings');
+  if (!('Notification' in window)) {
+    if (lbl) lbl.textContent = 'Browser perangkat ini tidak mendukung notifikasi sistem.';
+    if (bar) bar.classList.add('hidden');
+    if (dot) dot.classList.add('hidden');
+    return;
+  }
+  const perm = Notification.permission;
+  if (perm === 'granted') {
+    if (lbl) lbl.textContent = 'Notifikasi aktif ✅ Suara dan peringatan tugas siap berbunyi sesuai role Anda.';
+    if (bar) bar.classList.add('hidden');
+    if (dot) dot.className = 'absolute bottom-0.5 right-0.5 w-2 h-2 rounded-full bg-emerald-500 ring-1 ring-white';
+    if (btn) btn.textContent = 'Notifikasi Aktif ✅';
+  } else if (perm === 'denied') {
+    if (lbl) lbl.textContent = 'Izin notifikasi diblokir di pengaturan browser. Aktifkan izin notifikasi di setelan situs browser Anda.';
+    if (bar) bar.classList.add('hidden');
+    if (dot) dot.className = 'absolute bottom-0.5 right-0.5 w-2 h-2 rounded-full bg-rose-500 ring-1 ring-white';
+  } else {
+    if (lbl) lbl.textContent = 'Notifikasi belum diaktifkan. Ketuk tombol di bawah agar peringatan tugas muncul & bersuara.';
+    if (bar) bar.classList.remove('hidden');
+    if (dot) dot.className = 'absolute bottom-0.5 right-0.5 w-2 h-2 rounded-full bg-amber-400 ring-1 ring-white';
+  }
+}
+
+async function deleteHistoryReportById(id) {
+  if (!creatorDeleteUnlocked || !isManagerRole()) return;
+  if (!confirm('Hapus permanen laporan ini dari riwayat?')) return;
+  const { error } = await db.from('room_inspections').delete().eq('id', id);
+  if (error) return alert('Gagal menghapus laporan: ' + error.message);
+  await logAuditEvent('Hapus Laporan (Creator Mode)', '-', `ID: ${id}`);
+  await loadAllData();
+}
+
 function testNotificationAlert() {
+  unlockSpeechAudio(true);
   playNotificationChime(true);
-  speakIndonesianAlert(`Tes suara notifikasi aktif. Akun Anda terdaftar sebagai ${roleLabel(currentUser?.role)}.`);
 }
 
 async function requestNativeNotificationPermission() {
-  if (!('Notification' in window)) return;
+  if (!('Notification' in window)) return alert('Browser perangkat ini belum mendukung notifikasi.');
   const perm = await Notification.requestPermission();
+  updateNotificationPermissionUI();
   if (perm === 'granted') {
     ensurePushSubscription(true);
     testNotificationAlert();
+  } else if (perm === 'denied') {
+    alert('Izin notifikasi ditolak oleh browser. Silakan izinkan notifikasi melalui ikon gembok/setelan situs di address bar.');
   }
 }
 
@@ -5466,9 +5543,29 @@ function shareHistoryWaById(id) {
 function refreshWaPreview() {
   if (!activeWaPayload) return;
   const preview = document.getElementById('wa-message-preview');
-  if (preview) {
-    preview.value = `*LAPORAN KESIAPAN KAMAR*\n*RS Khusus Bedah SS Medika*\nUnit: ${activeWaPayload.unit_name}\nShift: ${activeWaPayload.shift}\nPetugas: ${activeWaPayload.inspector_name}\nStatus: ${activeWaPayload.final_status}`;
+  if (!preview) return;
+  const incChecklist = document.getElementById('wa-include-checklist')?.checked !== false;
+  const incLink = document.getElementById('wa-include-link')?.checked !== false;
+  const meta = parseNotesMetadata(activeWaPayload.notes);
+  const lines = [
+    '*LAPORAN KESIAPAN KAMAR*',
+    '*RS Khusus Bedah SS Medika*',
+    `Unit: ${activeWaPayload.unit_name || '-'}`,
+    `Shift: ${activeWaPayload.shift || '-'}`,
+    `Petugas: ${meta.executor || activeWaPayload.inspector_name || '-'}`,
+    `Skor: ${activeWaPayload.readiness_score ?? 0}%`,
+    `Status: ${previewRowStatus(activeWaPayload)}`
+  ];
+  if (incChecklist && Array.isArray(activeWaPayload.checklist_data) && activeWaPayload.checklist_data.length > 0) {
+    lines.push('', '*Rincian Checklist:*');
+    activeWaPayload.checklist_data.slice(0, 12).forEach(c => {
+      lines.push(`${c.checked ? '✅' : '⬜'} ${c.item}`);
+    });
   }
+  if (incLink && activeWaPayload.id) {
+    lines.push('', `Detail Laporan: ${getAppMainUrl()}?l=${encodeURIComponent(activeWaPayload.id)}`);
+  }
+  preview.value = lines.join('\n');
 }
 function executeWhatsAppSend(withNumber) {
   const msg = document.getElementById('wa-message-preview')?.value || '';
@@ -5485,8 +5582,15 @@ function openQrScanner() {
       closeQrScanner();
       const matched = unitsData.find(u => normalizeText(u.unit_code) === normalizeText(decoded) || normalizeText(u.unit_name) === normalizeText(decoded));
       if (matched) quickInspect(matched.id);
-    }).catch(() => {});
-  } catch (e) {}
+      else alert('QR Code tidak cocok dengan unit kamar manapun: ' + decoded);
+    }).catch((err) => {
+      alert('Kamera tidak dapat diakses untuk scan QR: ' + (err?.message || err));
+      closeQrScanner();
+    });
+  } catch (e) {
+    alert('Fitur pemindai QR tidak tersedia di browser ini.');
+    closeQrScanner();
+  }
 }
 function closeQrScanner() {
   if (qrScannerInstance) { qrScannerInstance.stop().catch(() => {}); qrScannerInstance = null; }
@@ -5516,19 +5620,86 @@ function openReportInForm(reportId) {
   const rep = inspectionsData.find(r => String(r.id) === String(reportId));
   if (!rep) return;
   switchTab('inspect', false, true);
+  if (isPetugasRole()) syncOfficerInspectLanding(true);
   activeReviewReportId = rep.id;
   const unitSel = document.getElementById('inspect-unit');
   if (unitSel && rep.unit_id) unitSel.value = rep.unit_id;
   setCleaningMode(getCleaningRecordMode(rep));
+
+  const checkedSet = new Set(
+    (Array.isArray(rep.checklist_data) ? rep.checklist_data : [])
+      .filter(c => c && c.checked)
+      .map(c => normalizeText(c.item))
+  );
+  document.querySelectorAll('.inspect-chk').forEach(chk => {
+    chk.checked = checkedSet.has(normalizeText(chk.dataset.name));
+  });
+  updateScore();
+
+  watermarkedPhotos = {
+    room: rep.photo_room_url || null,
+    toilet: rep.photo_toilet_url || null
+  };
+  updatePhotoBoxUI('room', watermarkedPhotos.room);
+  updatePhotoBoxUI('toilet', watermarkedPhotos.toilet);
+
+  const meta = parseNotesMetadata(rep.notes);
+  const notesEl = document.getElementById('inspect-notes');
+  if (notesEl) {
+    notesEl.value = meta.cleanNotes
+      .replace(CLEANING_ROUTINE_TAG, '')
+      .replace(CLEANING_PULANG_TAG, '')
+      .trim();
+  }
+  const detailEl = document.getElementById('inspect-feedback-detail');
+  if (detailEl) detailEl.value = meta.feedbackDetail || '';
+
+  const summaryList = document.getElementById('prefill-checklist-items-list');
+  if (summaryList) {
+    const itemsArr = Array.isArray(rep.checklist_data) ? rep.checklist_data : [];
+    summaryList.innerHTML = itemsArr.length
+      ? itemsArr.map(c => `<div>${c.checked ? '✅' : '⬜'} ${escapeHtml(c.item)}</div>`).join('')
+      : '<div class="text-slate-400">Tidak ada rincian checklist.</div>';
+  }
+  const photoRow = document.getElementById('prefill-photos-preview-row');
+  if (photoRow) {
+    const imgs = [rep.photo_room_url, rep.photo_toilet_url].filter(Boolean);
+    if (imgs.length > 0) {
+      photoRow.innerHTML = imgs.map(src => `<img src="${escapeHtml(src)}" onclick="zoomPhoto(this.src)" class="w-full h-24 object-cover rounded-xl border cursor-pointer" />`).join('');
+      photoRow.classList.remove('hidden');
+    } else {
+      photoRow.innerHTML = '';
+      photoRow.classList.add('hidden');
+    }
+  }
+
   const banner = document.getElementById('prefill-review-banner');
   const desc = document.getElementById('prefill-review-desc');
   if (banner && desc) {
-    desc.innerHTML = `Meninjau laporan <strong>${escapeHtml(rep.unit_name)}</strong> (${escapeHtml(rep.inspector_name)})`;
+    desc.innerHTML = `Meninjau laporan <strong>${escapeHtml(rep.unit_name)}</strong> (${escapeHtml(meta.executor || rep.inspector_name)}) • Skor ${rep.readiness_score ?? 0}%`;
     banner.classList.remove('hidden');
   }
   document.getElementById('btn-direct-approve-form')?.classList.toggle('hidden', !hasRolePermission('act_approve_kamar'));
+  document.getElementById('btn-officer-confirm-clean')?.classList.toggle('hidden', !isPetugasRole());
 }
-function loadExistingInspectionToForm(unitId) {}
+
+function loadExistingInspectionToForm(unitId) {
+  const latestRep = getLatestInspectionForUnit(unitId);
+  if (latestRep && !isInspectionOfficiallyApproved(latestRep) && (isReviewerRole() || isRevisionRequested(latestRep))) {
+    activeReviewReportId = latestRep.id;
+    const banner = document.getElementById('prefill-review-banner');
+    const desc = document.getElementById('prefill-review-desc');
+    if (banner && desc) {
+      desc.innerHTML = `Terdapat laporan aktif untuk <strong>${escapeHtml(latestRep.unit_name)}</strong> (${escapeHtml(latestRep.inspector_name)}).`;
+      banner.classList.remove('hidden');
+    }
+    document.getElementById('btn-direct-approve-form')?.classList.toggle('hidden', !hasRolePermission('act_approve_kamar'));
+  } else {
+    activeReviewReportId = null;
+    document.getElementById('prefill-review-banner')?.classList.add('hidden');
+  }
+}
+
 function triggerPwaInstall() {
   if (deferredInstallPrompt) {
     deferredInstallPrompt.prompt();
@@ -5541,10 +5712,59 @@ function triggerPwaInstall() {
     alert('Browser belum menawarkan tombol instal otomatis. Gunakan ikon titik tiga / instal di address bar, atau "Add to Home Screen" pada menu browser.');
   }
 }
-function loadPublicReport(code) {
+
+async function loadPublicReport(code) {
   const c = document.getElementById('public-report-container');
-  if (c) c.innerHTML = `<div class="bg-white rounded-3xl p-6 text-center text-xs font-bold">Kode Laporan: ${escapeHtml(code)}</div>`;
+  if (!c) return;
+  try {
+    const { data, error } = await db.from('room_inspections').select('*').eq('id', code).single();
+    if (error || !data) {
+      c.innerHTML = `<div class="bg-white rounded-3xl p-6 text-center space-y-1"><p class="text-xs font-extrabold text-rose-600">Laporan Tidak Ditemukan</p><p class="text-[11px] text-slate-500">Kode: ${escapeHtml(code)}</p></div>`;
+      return;
+    }
+    currentPublicReport = data;
+    const itemsHtml = Array.isArray(data.checklist_data)
+      ? data.checklist_data.map(it => `<li class="text-xs text-slate-700">${it.checked ? '✅' : '⬜'} ${escapeHtml(it.item)}</li>`).join('')
+      : '';
+    c.innerHTML = `
+      <div id="public-report-card" class="bg-white rounded-3xl p-5 shadow-sm border border-slate-200 space-y-3">
+        <div>
+          <span class="text-[10px] font-extrabold uppercase text-teal-600">RS Khusus Bedah SS Medika</span>
+          <h2 class="text-base font-extrabold text-slate-900">${escapeHtml(data.unit_name)}</h2>
+          <p class="text-xs text-slate-500">${escapeHtml(data.shift)} • Petugas: ${escapeHtml(data.inspector_name)} • Skor: ${data.readiness_score ?? 0}%</p>
+          <p class="text-[11px] text-slate-400">${escapeHtml(formatPreviewDate(data.created_at))}</p>
+        </div>
+        ${itemsHtml ? `<ul class="space-y-1 pt-2 border-t border-slate-100">${itemsHtml}</ul>` : ''}
+        <div class="grid grid-cols-2 gap-2 pt-2">
+          ${data.photo_room_url ? `<img src="${escapeHtml(data.photo_room_url)}" class="w-full h-36 object-cover rounded-xl border" />` : ''}
+          ${data.photo_toilet_url ? `<img src="${escapeHtml(data.photo_toilet_url)}" class="w-full h-36 object-cover rounded-xl border" />` : ''}
+        </div>
+      </div>`;
+  } catch (e) {
+    c.innerHTML = `<div class="bg-white rounded-3xl p-6 text-center text-xs font-bold text-rose-600">Gagal memuat laporan: ${escapeHtml(e?.message || e)}</div>`;
+  }
 }
+
 function exitPublicReportMode() { window.location.href = getAppMainUrl(); }
-function sharePublicReportWa() {}
-function downloadPublicReportPdf() {}
+
+function sharePublicReportWa() {
+  if (!currentPublicReport) return alert('Data laporan belum dimuat.');
+  const msg = `*LAPORAN KESIAPAN KAMAR*\nRS Khusus Bedah SS Medika\nUnit: ${currentPublicReport.unit_name}\nShift: ${currentPublicReport.shift}\nPetugas: ${currentPublicReport.inspector_name}\nSkor: ${currentPublicReport.readiness_score ?? 0}%\nLink: ${window.location.href}`;
+  window.open(`https://wa.me/?text=${encodeURIComponent(msg)}`, '_blank');
+}
+
+function downloadPublicReportPdf() {
+  const el = document.getElementById('public-report-card') || document.getElementById('public-report-container');
+  if (!el) return;
+  if (typeof html2pdf === 'function') {
+    html2pdf().set({
+      margin: 10,
+      filename: `laporan-kamar-${(currentPublicReport?.unit_name || 'ssmedika').replace(/[^a-z0-9]/gi, '_')}.pdf`,
+      image: { type: 'jpeg', quality: 0.92 },
+      html2canvas: { scale: 2, useCORS: true },
+      jsPDF: { unit: 'mm', format: 'a4', orientation: 'portrait' }
+    }).from(el).save();
+  } else {
+    window.print();
+  }
+}
