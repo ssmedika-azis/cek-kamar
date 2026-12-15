@@ -4,7 +4,7 @@
 // Pengaturan Hak Akses Role, Sakelar Approval Ganda, & 5 Lapisan Keamanan
 // ============================================================================
 
-const APP_VERSION = '9.9.7';
+const APP_VERSION = '9.9.9';
 const SUPABASE_URL = 'https://ymxpxrrjxnujygabrhsg.supabase.co';
 const SUPABASE_ANON_KEY = 'sb_publishable_AXcmTZqRh9W-Qs0yoEcUdQ_bxLpar50';
 const AUTH_EMAIL_DOMAIN = '@ssmedika.local';
@@ -2356,6 +2356,33 @@ function setCleaningMode(mode) {
 }
 
 // ==================== VISIBILITAS FORM PETUGAS & TEKNISI SESUAI SAKELAR APPROVAL ====================
+function applyOfficerFormPopupStyle(asPopup) {
+  let overlay = document.getElementById('officer-form-popup-overlay');
+  const formCard = document.getElementById('inspect-form-card');
+  const tabInspect = document.getElementById('tab-inspect');
+  if (!formCard || !tabInspect) return;
+
+  if (asPopup) {
+    if (!overlay) {
+      overlay = document.createElement('div');
+      overlay.id = 'officer-form-popup-overlay';
+      overlay.className = 'fixed inset-0 z-40 bg-slate-900/60 backdrop-blur-xs flex items-end sm:items-center justify-center p-2.5';
+      overlay.addEventListener('click', (e) => {
+        if (e.target === overlay) closeOfficerTaskForm();
+      });
+      document.body.appendChild(overlay);
+    }
+    if (formCard.parentElement !== overlay) overlay.appendChild(formCard);
+    formCard.classList.add('w-full', 'max-w-lg', 'max-h-[90vh]', 'overflow-y-auto', 'shadow-2xl');
+    overlay.classList.remove('hidden');
+    formCard.scrollTop = 0;
+  } else {
+    if (overlay) overlay.classList.add('hidden');
+    if (formCard.parentElement !== tabInspect) tabInspect.appendChild(formCard);
+    formCard.classList.remove('w-full', 'max-w-lg', 'max-h-[90vh]', 'overflow-y-auto', 'shadow-2xl');
+  }
+}
+
 function syncOfficerInspectLanding(forceOpen = false) {
   const formCard = document.getElementById('inspect-form-card');
   const emptyState = document.getElementById('officer-empty-state');
@@ -2363,6 +2390,7 @@ function syncOfficerInspectLanding(forceOpen = false) {
   const btnCloseForm = document.getElementById('btn-close-officer-form');
 
   if (!isPetugasRole()) {
+    applyOfficerFormPopupStyle(false);
     if (board) board.classList.add('hidden');
     if (formCard) formCard.classList.remove('hidden');
     if (emptyState) emptyState.classList.add('hidden');
@@ -2372,8 +2400,8 @@ function syncOfficerInspectLanding(forceOpen = false) {
 
   if (board) board.classList.remove('hidden');
 
-  // Jika sakelar "Gunakan Permintaan Persiapan Kamar oleh Perawat" OFF -> Petugas boleh langsung isi form secara mandiri
   if (!useNurseSiapkanRequest || !isAnyApprovalRequired()) {
+    applyOfficerFormPopupStyle(false);
     officerTaskOpen = true;
     if (formCard) formCard.classList.remove('hidden');
     if (emptyState) emptyState.classList.add('hidden');
@@ -2383,6 +2411,7 @@ function syncOfficerInspectLanding(forceOpen = false) {
     if (formCard) formCard.classList.toggle('hidden', !officerTaskOpen);
     if (emptyState) emptyState.classList.toggle('hidden', officerTaskOpen);
     if (btnCloseForm) btnCloseForm.classList.toggle('hidden', !officerTaskOpen);
+    applyOfficerFormPopupStyle(Boolean(officerTaskOpen));
   }
 }
 
@@ -2392,27 +2421,92 @@ function closeOfficerTaskForm() {
   syncOfficerInspectLanding(false);
 }
 
+let activeRepairTypeFilter = 'all';
+function setRepairTypeFilter(mode) {
+  activeRepairTypeFilter = mode || 'all';
+  ['all', 'cek', 'perbaikan'].forEach(k => {
+    const b = document.getElementById(`repair-type-${k}`);
+    if (!b) return;
+    b.className = (k === activeRepairTypeFilter)
+      ? 'shrink-0 px-3 py-1 rounded-full text-[10px] font-extrabold bg-purple-600 text-white'
+      : 'shrink-0 px-3 py-1 rounded-full text-[10px] font-extrabold bg-white text-slate-600 border border-slate-200';
+  });
+  renderRepairHistoryList();
+}
+
+function applyRepairFormMode(mode, isCekKamar = false) {
+  const formCard = document.getElementById('repair-form-card');
+  const reqSection = document.getElementById('tab-repair-request');
+  const taskSection = document.getElementById('tab-repair');
+  const kicker = document.getElementById('repair-form-kicker');
+  const title = document.getElementById('repair-form-title');
+  const subtitle = document.getElementById('repair-form-subtitle');
+  const catWrap = document.getElementById('repair-category-wrap');
+  const assigneeWrap = document.getElementById('repair-assignee-wrap');
+  const checklistWrap = document.getElementById('repair-checklist-wrap');
+  const boxAfter = document.getElementById('box-repair-after');
+  const btnDone = document.getElementById('btn-mark-repair-done');
+  const notesEl = document.getElementById('repair-notes');
+
+  if (mode === 'request') {
+    if (reqSection && formCard && formCard.parentElement !== reqSection) {
+      reqSection.appendChild(formCard);
+    }
+    if (kicker) kicker.textContent = 'Form Pengajuan Permintaan Perbaikan';
+    if (title) title.textContent = 'Ajukan Perbaikan Fasilitas Kamar';
+    if (subtitle) subtitle.textContent = 'Laporkan kerusakan atau kendala fasilitas kamar ke bagian Teknisi';
+    catWrap?.classList.remove('hidden');
+    assigneeWrap?.classList.add('hidden');
+    checklistWrap?.classList.add('hidden');
+    boxAfter?.classList.add('hidden');
+    if (notesEl) notesEl.placeholder = 'Jelaskan kerusakan atau kendala fasilitas yang perlu diperbaiki...';
+  } else {
+    if (taskSection && formCard && formCard.parentElement !== taskSection) {
+      const listWrap = taskSection.querySelector('.space-y-2\.5');
+      if (listWrap) taskSection.insertBefore(formCard, listWrap);
+      else taskSection.appendChild(formCard);
+    }
+    if (isCekKamar) {
+      if (kicker) kicker.textContent = 'Tugas Teknisi • Pengecekan Kamar';
+      if (title) title.textContent = 'Form Pengecekan Kesiapan Kamar';
+      if (subtitle) subtitle.textContent = 'Periksa kelengkapan & fungsi fasilitas kamar untuk pasien baru';
+      catWrap?.classList.add('hidden');
+      if (btnDone) btnDone.textContent = '✅ Selesai Pengecekan Kamar';
+      if (notesEl) notesEl.placeholder = 'Tuliskan hasil pengecekan kamar (misal: AC dingin, listrik & air normal)...';
+    } else {
+      if (kicker) kicker.textContent = 'Tugas Teknisi • Penanganan Perbaikan';
+      if (title) title.textContent = 'Form Penanganan Perbaikan Fasilitas';
+      if (subtitle) subtitle.textContent = 'Lakukan perbaikan, isi ceklis & lampirkan foto sebelum/sesudah';
+      catWrap?.classList.remove('hidden');
+      if (btnDone) btnDone.textContent = '✅ Perbaikan Selesai & Tutup Tiket';
+      if (notesEl) notesEl.placeholder = 'Tuliskan detail tindakan perbaikan yang sudah dilakukan...';
+    }
+    assigneeWrap?.classList.remove('hidden');
+    checklistWrap?.classList.remove('hidden');
+    boxAfter?.classList.remove('hidden');
+  }
+}
+
 function syncTeknisiFormVisibility(forceOpen = false) {
   const formCard = document.getElementById('repair-form-card');
   const emptyNotice = document.getElementById('teknisi-empty-manual-notice');
   const btnCloseTech = document.getElementById('btn-close-teknisi-form');
   if (!formCard) return;
 
-  if (!isTeknisiRole()) {
+  if (activeTabName === 'repair-request' && !activeRepairReportId) {
+    applyRepairFormMode('request', false);
     formCard.classList.remove('hidden');
     emptyNotice?.classList.add('hidden');
     btnCloseTech?.classList.add('hidden');
     return;
   }
 
-  if (isAnyApprovalRequired() && !activeRepairReportId && !forceOpen) {
-    teknisiFormOpen = true;
+  if (activeRepairReportId || forceOpen) {
     formCard.classList.remove('hidden');
     emptyNotice?.classList.add('hidden');
-    btnCloseTech?.classList.add('hidden');
+    btnCloseTech?.classList.remove('hidden');
   } else {
-    teknisiFormOpen = true;
-    formCard.classList.remove('hidden');
+    formCard.classList.add('hidden');
     emptyNotice?.classList.add('hidden');
     btnCloseTech?.classList.add('hidden');
   }
@@ -2598,6 +2692,7 @@ async function processInspectionSubmit(alsoSendWa = false) {
       }
     }
 
+    officerTaskOpen = false;
     await loadAllData();
     syncOfficerInspectLanding(false);
 
@@ -3356,8 +3451,8 @@ function renderOfficerTaskBoard() {
   lucide.createIcons();
 }
 
-function quickInspect(unitId) {
-  switchTab('inspect', false, true, true);
+async function quickInspect(unitId) {
+  await switchTab('inspect', false, true, true);
   syncOfficerInspectLanding(true);
   const unitSel = document.getElementById('inspect-unit');
   if (unitSel && unitId) unitSel.value = unitId;
@@ -3459,9 +3554,9 @@ function ensureRepairNavigationAndSection() {
       <div id="repair-form-card" class="glass-card rounded-3xl p-4 sm:p-5 shadow-sm border border-purple-200 space-y-4">
         <div class="flex items-start justify-between gap-2 border-b border-slate-100 pb-3">
           <div>
-            <span class="text-[10px] font-extrabold uppercase tracking-wider text-purple-700">Form Ceklis Khusus Teknisi</span>
-            <h2 class="text-base font-extrabold text-slate-900 mt-0.5">Pemeriksaan &amp; Perbaikan Fasilitas</h2>
-            <p class="text-[11px] text-slate-500">AC, Kelistrikan, Aliran Air, Bed Pasien, Bel Perawat, Kunci/Pintu &amp; Dokumentasi</p>
+            <span id="repair-form-kicker" class="text-[10px] font-extrabold uppercase tracking-wider text-purple-700">Form Pengajuan Permintaan Perbaikan</span>
+            <h2 id="repair-form-title" class="text-base font-extrabold text-slate-900 mt-0.5">Ajukan Perbaikan Fasilitas Kamar</h2>
+            <p id="repair-form-subtitle" class="text-[11px] text-slate-500">Laporkan kendala atau kerusakan fasilitas kamar ke tim Teknisi</p>
           </div>
           <div class="flex flex-col items-end gap-1">
             <span id="repair-mode-badge" class="shrink-0 text-[10px] font-extrabold px-2.5 py-1 rounded-full bg-amber-100 text-amber-800">Pengajuan Baru</span>
@@ -3487,8 +3582,8 @@ function ensureRepairNavigationAndSection() {
           </div>
 
           <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
-            <div>
-              <label class="block text-[11px] font-extrabold text-slate-700 mb-1">3. Kategori Fasilitas</label>
+            <div id="repair-category-wrap">
+              <label class="block text-[11px] font-extrabold text-slate-700 mb-1">3. Kategori Kerusakan / Fasilitas</label>
               <select id="repair-category" class="w-full px-3 py-2.5 rounded-xl bg-slate-50 border border-slate-200 text-xs font-bold text-slate-800"></select>
             </div>
             <div>
@@ -3497,7 +3592,7 @@ function ensureRepairNavigationAndSection() {
             </div>
           </div>
 
-          <div>
+          <div id="repair-assignee-wrap">
             <label class="block text-[11px] font-extrabold text-slate-700 mb-1">5. Teknisi Pelaksana</label>
             <select id="repair-assignee-select" class="w-full px-3 py-2.5 rounded-xl bg-white border border-purple-200 text-xs font-bold text-slate-800"></select>
           </div>
@@ -3602,6 +3697,11 @@ function ensureRepairNavigationAndSection() {
           <h3 class="text-xs font-extrabold text-slate-800 uppercase tracking-wide">Daftar Tugas Teknisi</h3>
           <button type="button" onclick="loadAllData()" class="px-2.5 py-1 rounded-xl bg-slate-200/80 text-[10.5px] font-extrabold text-slate-700">Refresh</button>
         </div>
+        <div class="flex items-center gap-1.5 overflow-x-auto pb-0.5">
+          <button type="button" id="repair-type-all" onclick="setRepairTypeFilter('all')" class="shrink-0 px-3 py-1 rounded-full text-[10px] font-extrabold bg-purple-600 text-white">Semua</button>
+          <button type="button" id="repair-type-cek" onclick="setRepairTypeFilter('cek')" class="shrink-0 px-3 py-1 rounded-full text-[10px] font-extrabold bg-white text-slate-600 border border-slate-200">Pengecekan Kamar</button>
+          <button type="button" id="repair-type-perbaikan" onclick="setRepairTypeFilter('perbaikan')" class="shrink-0 px-3 py-1 rounded-full text-[10px] font-extrabold bg-white text-slate-600 border border-slate-200">Permintaan Perbaikan</button>
+        </div>
         <div class="grid grid-cols-2 gap-1.5 bg-slate-200/70 p-1 rounded-xl">
           <button type="button" id="repair-tab-active-btn" onclick="switchRepairListTab('active')" class="subtab-btn subtab-btn-active">
             <span>Tugas Aktif</span>
@@ -3677,9 +3777,11 @@ function toggleRepairCheckItem(idx, checked) {
 function openRepairReportInForm(reportId) {
   const rep = getRepairReports().find(r => String(r.id) === String(reportId));
   if (!rep) return;
-  switchTab('repair-request', false, true, true);
-  teknisiFormOpen = true;
+  const isCekKamar = String(rep.notes || '').includes('[SIAPKAN_KAMAR_TECH]') || String(rep.shift || '').includes('Siapkan Kamar');
   activeRepairReportId = rep.id;
+  teknisiFormOpen = true;
+  switchTab('repair', false, true, true);
+  applyRepairFormMode('execute', isCekKamar);
   syncTeknisiFormVisibility(true);
   populateRepairFormDropdowns();
 
@@ -3826,8 +3928,13 @@ function renderRepairHistoryList() {
   if (!activeEl || !doneEl) return;
 
   const repairs = getRepairReports().filter(r => !isCancelledNurseRecord(r));
-  const activeRepairs = repairs.filter(r => getRepairTaskStatus(r) !== 'selesai');
-  const doneRepairs = repairs.filter(r => getRepairTaskStatus(r) === 'selesai');
+  const typeFiltered = repairs.filter(r => {
+    if (activeRepairTypeFilter === 'all') return true;
+    const isCek = String(r.notes || '').includes('[SIAPKAN_KAMAR_TECH]') || String(r.shift || '').includes('Siapkan Kamar');
+    return activeRepairTypeFilter === 'cek' ? isCek : !isCek;
+  });
+  const activeRepairs = typeFiltered.filter(r => getRepairTaskStatus(r) !== 'selesai');
+  const doneRepairs = typeFiltered.filter(r => getRepairTaskStatus(r) === 'selesai');
 
   const maintSelect = document.getElementById('maint-unit-select');
   if (maintSelect) {
@@ -3885,7 +3992,7 @@ function renderRepairHistoryList() {
             </div>
             <div class="flex justify-end">
               <button type="button" onclick="openRepairReportInForm('${escapeHtml(r.id)}')" class="task-action-btn bg-purple-600 text-white">
-                <i data-lucide="clipboard-check" class="w-3.5 h-3.5"></i> Buka &amp; Kerjakan Ceklis Teknisi
+                <i data-lucide="clipboard-check" class="w-3.5 h-3.5"></i> ${isCekKamarTech ? "Kerjakan Pengecekan Kamar" : "Kerjakan Perbaikan"}
               </button>
             </div>
           </div>
@@ -4002,8 +4109,14 @@ async function switchTab(tabName, fromPopState = false, skipAutoPrefill = false,
     populateShiftDropdown();
     startTimer();
   }
-  if (tabName === 'repair' || tabName === 'repair-request' || tabName === 'maintenance') {
+  if (tabName === 'repair-request') {
+    resetRepairForm();
+    applyRepairFormMode('request', false);
     syncTeknisiFormVisibility(false);
+    populateRepairFormDropdowns();
+    populateRepairCategoryDropdowns();
+  } else if (tabName === 'repair' || tabName === 'maintenance') {
+    syncTeknisiFormVisibility(Boolean(activeRepairReportId));
     populateRepairFormDropdowns();
     renderTeknisiChecklist();
     renderRepairHistoryList();
