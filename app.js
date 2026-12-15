@@ -4,7 +4,7 @@
 // Pengaturan Hak Akses Role, Sakelar Approval Ganda, & 5 Lapisan Keamanan
 // ============================================================================
 
-const APP_VERSION = '9.8';
+const APP_VERSION = '9.9';
 const SUPABASE_URL = 'https://ymxpxrrjxnujygabrhsg.supabase.co';
 const SUPABASE_ANON_KEY = 'sb_publishable_AXcmTZqRh9W-Qs0yoEcUdQ_bxLpar50';
 const AUTH_EMAIL_DOMAIN = '@ssmedika.local';
@@ -487,15 +487,17 @@ function initNotificationSettingsUI() {
   updateTtsRateLabel();
 }
 
-function speakIndonesianAlert(text) {
+function speakIndonesianAlert(text, allowFallbackRetry = true) {
   if (!getTtsEnabled()) return;
   if (!text || !('speechSynthesis' in window)) return;
   try {
     const synth = window.speechSynthesis;
     if (synth.paused) synth.resume();
-    synth.cancel();
 
-    const voice = cachedIndoVoice || loadIndonesianVoice();
+    const wasBusy = synth.speaking || synth.pending;
+    if (wasBusy) synth.cancel();
+
+    const voice = allowFallbackRetry ? (cachedIndoVoice || loadIndonesianVoice()) : null;
     const utter = new SpeechSynthesisUtterance(String(text));
     utter.lang = 'id-ID';
     if (voice) utter.voice = voice;
@@ -509,9 +511,18 @@ function speakIndonesianAlert(text) {
     }, 3000);
 
     utter.onend = () => clearInterval(keepAlive);
-    utter.onerror = () => clearInterval(keepAlive);
+    utter.onerror = () => {
+      clearInterval(keepAlive);
+      if (allowFallbackRetry && voice) {
+        speakIndonesianAlert(text, false);
+      }
+    };
 
-    setTimeout(() => synth.speak(utter), 100);
+    if (wasBusy) {
+      setTimeout(() => { try { synth.speak(utter); } catch (e) {} }, 60);
+    } else {
+      synth.speak(utter);
+    }
   } catch (e) {}
 }
 
@@ -523,8 +534,19 @@ function unlockSpeechAudio(withVoiceTest = false) {
       const ctx = new AudioCtx();
       if (ctx.state === 'suspended') ctx.resume().catch(() => {});
     }
-    if (withVoiceTest) {
-      speakIndonesianAlert(`Suara notifikasi untuk akun ${roleLabel(currentUser?.role)} aktif dan siap digunakan.`);
+    if ('speechSynthesis' in window) {
+      const synth = window.speechSynthesis;
+      if (synth.paused) synth.resume();
+      if (withVoiceTest) {
+        speakIndonesianAlert(`Suara notifikasi untuk akun ${roleLabel(currentUser?.role)} aktif dan siap digunakan.`);
+      } else if (!synth.speaking && !synth.pending) {
+        // Silent priming inside user gesture so Android/iOS allows subsequent realtime TTS
+        const prime = new SpeechSynthesisUtterance(' ');
+        prime.lang = 'id-ID';
+        prime.volume = 0;
+        prime.rate = 2;
+        synth.speak(prime);
+      }
     }
   } catch (e) {}
 }
@@ -1222,7 +1244,23 @@ function getLatestInspectionForUnit(unitId, unitName = '') {
   const targetName = normalizeText(unitName || unitObj?.unit_name || '');
   const targetCode = normalizeText(unitObj?.unit_code || '');
 
+  // Cari permintaan Siapkan Kamar / Pasien Pulang terbaru yang belum dibatalkan
+  const latestNurseReq = inspectionsData
+    .filter(r => {
+      if (!isNurseRequestRecord(r) || isCancelledNurseRecord(r)) return false;
+      const reqKey = getNurseRequestTypeFromString((r.notes || '') + ' ' + (r.shift || '')).key;
+      if (reqKey !== 'siapkan' && reqKey !== 'pulang') return false;
+      if (unitId && r.unit_id && String(r.unit_id) === String(unitId)) return true;
+      const repName = normalizeText(r.unit_name);
+      return Boolean(targetName && repName && repName === targetName);
+    })
+    .sort((a, b) => new Date(b.created_at || 0) - new Date(a.created_at || 0))[0] || null;
+
+  const minTime = latestNurseReq ? new Date(latestNurseReq.created_at || 0).getTime() : 0;
+
   return getRoomChecklistReports().find(r => {
+    const rTime = new Date(r.created_at || 0).getTime();
+    if (minTime && rTime < minTime) return false;
     if (unitId && r.unit_id && String(r.unit_id) === String(unitId)) return true;
     const repName = normalizeText(r.unit_name);
     if (targetName && repName && repName === targetName) return true;
@@ -2486,7 +2524,10 @@ function renderDashboard() {
     const canPulang = hasRolePermission('act_pasien_pulang');
     const canTeknisi = hasRolePermission('act_panggil_teknisi');
     const canDapur = hasRolePermission('act_info_dapur');
-    const canApprove = hasRolePermission('act_approve_kamar') && ['pending_approval', 'pending_approval_mgmt', 'proses_disiapkan'].includes(eff);
+    const canApproveStage =
+      (eff === 'pending_approval' && (isPerawatRole() || (isManagerRole() && !requireApprovalPerawat))) ||
+      (eff === 'pending_approval_mgmt' && isManagerRole());
+    const canApprove = hasRolePermission('act_approve_kamar') && Boolean(latestRep) && canApproveStage;
 
     // Tanpa permintaan aktif: cukup tombol Siapkan Kamar. Setelah permintaan dibuat, tombol lain muncul.
     const locked = isSiapkanLockedForUnit(u.id);
@@ -2613,35 +2654,24 @@ function applyNurseDashboardVisibility() {
 
   const nurseApprovalBox = document.getElementById('nurse-pending-approval-box');
   if (nurseApprovalBox) {
-    if (!isPerawatRole()) {
+    if (!isPerawatRole() || !requireApprovalPerawat) {
       nurseApprovalBox.classList.add('hidden');
       nurseApprovalBox.innerHTML = '';
     } else {
-      const pendingUnits = unitsData.filter(u => getEffectiveUnitStatus(u) === 'pending_approval');
+      const pendingUnits = unitsData.filter(u => getEffectiveUnitStatus(u) === 'pending_approval' && Boolean(getLatestInspectionForUnit(u.id, u.unit_name)));
       if (pendingUnits.length === 0) {
         nurseApprovalBox.classList.add('hidden');
         nurseApprovalBox.innerHTML = '';
       } else {
         nurseApprovalBox.classList.remove('hidden');
         nurseApprovalBox.innerHTML = `
-          <div class="rounded-2xl bg-indigo-50 border-2 border-indigo-300 p-3.5 shadow-sm space-y-2">
-            <h3 class="text-xs font-extrabold text-indigo-950 uppercase">Menunggu Approve Perawat (${pendingUnits.length} Kamar)</h3>
-            ${pendingUnits.map(u => {
-              const rep = getLatestInspectionForUnit(u.id, u.unit_name);
-              const safeUnit = escapeHtml(u.unit_name || '');
-              return `
-                <div class="bg-white rounded-xl p-2.5 border border-indigo-200 flex items-center justify-between gap-2">
-                  <div>
-                    <p class="text-xs font-extrabold text-slate-900">${escapeHtml(u.unit_code)} - ${safeUnit}</p>
-                    <p class="text-[10.5px] text-slate-500">${escapeHtml(u.last_checked_by || '')}</p>
-                  </div>
-                  <div class="flex flex-wrap justify-end gap-1.5">
-                    ${rep ? `<button type="button" onclick="openReportInForm('${escapeHtml(rep.id)}')" class="px-2.5 py-1.5 bg-indigo-600 text-white rounded-lg text-[10px] font-extrabold">Tinjau &amp; Approve</button>` : ''}
-                    ${hasRolePermission('act_siapkan_kamar') ? `<button type="button" onclick="cancelRoomPreparation('${escapeHtml(u.id)}', '${safeUnit}')" class="px-2.5 py-1.5 bg-rose-600 text-white rounded-lg text-[10px] font-extrabold">Batalkan Kamar</button>` : ''}
-                  </div>
-                </div>
-              `;
-            }).join('')}
+          <div class="rounded-2xl bg-indigo-600 text-white p-3.5 shadow-md flex items-center justify-between gap-3">
+            <div class="space-y-0.5">
+              <span class="text-[9px] font-extrabold uppercase bg-white/20 px-2 py-0.5 rounded-full">Siap Ditinjau</span>
+              <h3 class="text-xs sm:text-sm font-extrabold">${pendingUnits.length} Kamar Selesai Disiapkan Petugas</h3>
+              <p class="text-[10.5px] text-indigo-100">Gunakan tombol Tinjau &amp; Approve pada kartu kamar di bawah.</p>
+            </div>
+            <button type="button" onclick="openFirstPendingApproval()" class="shrink-0 px-3 py-2 bg-white text-indigo-900 font-extrabold rounded-xl text-[11px] shadow-sm">Tinjau</button>
           </div>
         `;
       }
@@ -5630,8 +5660,16 @@ async function deleteHistoryReportById(id) {
 }
 
 function testNotificationAlert() {
-  unlockSpeechAudio(true);
   playNotificationChime(true);
+  if (!getTtsEnabled()) {
+    alert('Suara pembacaan notifikasi (TTS) sedang nonaktif. Aktifkan centang "Suara pembacaan isi notifikasi (TTS)" terlebih dahulu.');
+    return;
+  }
+  if (!('speechSynthesis' in window)) {
+    alert('Browser pada perangkat ini belum mendukung suara bicara (SpeechSynthesis).');
+    return;
+  }
+  unlockSpeechAudio(true);
 }
 
 async function requestNativeNotificationPermission() {
