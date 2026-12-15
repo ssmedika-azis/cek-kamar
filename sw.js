@@ -1,91 +1,91 @@
-/**
- * Service Worker PWA - Cek Kesiapan Kamar RS Khusus Bedah SS Medika
- * Mendukung caching App Shell ringan, fallback offline, dan notifikasi push.
- */
-
-const CACHE_NAME = "ssmedika-kesiapan-kamar-v2";
-const APP_SHELL = [
-  "./",
-  "./index.html",
-  "./app.js",
-  "./sw.js"
+// Service Worker v9.6 — Cek Kesiapan Kamar RS Khusus Bedah SS Medika
+const CACHE_NAME = 'cek-kamar-ssmedika-v9.6';
+const STATIC_ASSETS = [
+  './',
+  './index.html',
+  './app.js?v=9.6',
+  './manifest.json',
+  './192x192.png',
+  './512x512.png'
 ];
 
-self.addEventListener("install", (event) => {
-  event.waitUntil(
-    caches.open(CACHE_NAME).then((cache) => cache.addAll(APP_SHELL))
-  );
+self.addEventListener('install', (event) => {
   self.skipWaiting();
+  event.waitUntil(
+    caches.open(CACHE_NAME).then((cache) => cache.addAll(STATIC_ASSETS)).catch(() => {})
+  );
 });
 
-self.addEventListener("activate", (event) => {
+self.addEventListener('activate', (event) => {
   event.waitUntil(
     caches.keys().then((keys) =>
-      Promise.all(
-        keys
-          .filter((key) => key !== CACHE_NAME)
-          .map((oldKey) => caches.delete(oldKey))
-      )
-    )
+      Promise.all(keys.filter((k) => k !== CACHE_NAME).map((k) => caches.delete(k)))
+    ).then(() => self.clients.claim())
   );
-  self.clients.claim();
 });
 
-self.addEventListener("fetch", (event) => {
+self.addEventListener('fetch', (event) => {
   const req = event.request;
-  if (req.method !== "GET") return;
-
-  const url = new URL(req.url);
-
-  // Bypass penuh untuk panggilan Supabase Auth & REST/RPC agar selalu real-time & aman
-  if (url.hostname.includes("supabase.co") || url.hostname.includes("supabase.in")) {
-    return;
-  }
-
+  if (req.method !== 'GET') return;
+  if (req.url.includes('supabase.co')) return;
   event.respondWith(
     fetch(req)
-      .then((networkRes) => {
-        if (networkRes && networkRes.status === 200) {
-          const resClone = networkRes.clone();
-          caches.open(CACHE_NAME).then((cache) => cache.put(req, resClone));
-        }
-        return networkRes;
+      .then((res) => {
+        const copy = res.clone();
+        caches.open(CACHE_NAME).then((cache) => cache.put(req, copy)).catch(() => {});
+        return res;
       })
       .catch(() => caches.match(req))
   );
 });
 
-self.addEventListener("push", (event) => {
-  let payload = {
-    title: "Cek Kesiapan Kamar - SS Medika",
-    body: "Terdapat pembaruan status kesiapan kamar."
-  };
-
-  if (event.data) {
-    try {
-      payload = Object.assign(payload, event.data.json());
-    } catch {
-      payload.body = event.data.text();
-    }
+// Push notification 1x saja tanpa pengulangan & dikirim ke client sesuai role
+self.addEventListener('push', (event) => {
+  let payload = {};
+  try {
+    payload = event.data ? event.data.json() : {};
+  } catch (e) {
+    payload = { title: 'Cek Kesiapan Kamar', body: event.data ? event.data.text() : 'Tugas baru masuk' };
   }
 
+  const title = payload.title || 'Cek Kesiapan Kamar — SS Medika';
+  const body = payload.body || 'Ada pembaruan status kamar.';
+  const tag = payload.tag || ('ck-push-' + Date.now());
+  const roles = Array.isArray(payload.roles) ? payload.roles : [];
+
   event.waitUntil(
-    self.registration.showNotification(payload.title, {
-      body: payload.body,
-      tag: "ssmedika-room-alert",
-      renotify: true
-    })
+    Promise.all([
+      self.registration.showNotification(title, {
+        body,
+        icon: './192x192.png',
+        badge: './192x192.png',
+        tag,
+        renotify: false,
+        data: { url: payload.url || './', roles }
+      }),
+      self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then((clients) => {
+        clients.forEach((client) => {
+          client.postMessage({
+            type: 'SPEAK_NOTIFICATION',
+            text: payload.spokenText || body,
+            roles,
+            tag
+          });
+        });
+      })
+    ])
   );
 });
 
-self.addEventListener("notificationclick", (event) => {
+self.addEventListener('notificationclick', (event) => {
   event.notification.close();
+  const targetUrl = event.notification.data?.url || './';
   event.waitUntil(
-    self.clients.matchAll({ type: "window", includeUncontrolled: true }).then((clients) => {
+    self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then((clients) => {
       for (const client of clients) {
-        if ("focus" in client) return client.focus();
+        if ('focus' in client) return client.focus();
       }
-      if (self.clients.openWindow) return self.clients.openWindow("./index.html");
+      if (self.clients.openWindow) return self.clients.openWindow(targetUrl);
     })
   );
 });
