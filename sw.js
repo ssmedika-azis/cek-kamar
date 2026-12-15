@@ -1,9 +1,10 @@
-// Service Worker v9.9.3 — Cek Kesiapan Kamar RS Khusus Bedah SS Medika
-const CACHE_NAME = 'cek-kamar-ssmedika-v9.9.3';
+// Service Worker v9.9.4 — Cek Kesiapan Kamar RS Khusus Bedah SS Medika
+const CACHE_NAME = 'cek-kamar-ssmedika-v9.9.4';
+const ROLE_META_URL = '/__ck_role.json';
 const STATIC_ASSETS = [
   './',
   './index.html',
-  './app.js?v=9.9.2',
+  './app.js?v=9.9.4',
   './manifest.json',
   './192x192.png',
   './512x512.png'
@@ -19,7 +20,7 @@ self.addEventListener('install', (event) => {
 self.addEventListener('activate', (event) => {
   event.waitUntil(
     caches.keys().then((keys) =>
-      Promise.all(keys.filter((k) => k !== CACHE_NAME).map((k) => caches.delete(k)))
+      Promise.all(keys.filter((k) => k !== CACHE_NAME && k !== 'ck-role-meta').map((k) => caches.delete(k)))
     ).then(() => self.clients.claim())
   );
 });
@@ -39,7 +40,19 @@ self.addEventListener('fetch', (event) => {
   );
 });
 
-// Push notification 1x saja tanpa pengulangan & dikirim ke client sesuai role
+async function getStoredDeviceRole() {
+  try {
+    const cache = await caches.open('ck-role-meta');
+    const res = await cache.match(ROLE_META_URL);
+    if (!res) return '';
+    const data = await res.json();
+    return String(data?.role || '').toLowerCase();
+  } catch (e) {
+    return '';
+  }
+}
+
+// Push notification 1x saja sesuai role perangkat yang login
 self.addEventListener('push', (event) => {
   let payload = {};
   try {
@@ -51,10 +64,15 @@ self.addEventListener('push', (event) => {
   const title = payload.title || 'Cek Kesiapan Kamar — SS Medika';
   const body = payload.body || 'Ada pembaruan status kamar.';
   const tag = payload.tag || ('ck-push-' + Date.now());
-  const roles = Array.isArray(payload.roles) ? payload.roles : [];
+  const roles = Array.isArray(payload.roles) ? payload.roles.map(r => String(r).toLowerCase()) : [];
 
-  event.waitUntil(
-    Promise.all([
+  event.waitUntil((async () => {
+    const deviceRole = await getStoredDeviceRole();
+    if (roles.length > 0 && deviceRole && !roles.includes(deviceRole)) {
+      return; // Abaikan notifikasi yang bukan untuk role akun di perangkat ini
+    }
+
+    await Promise.all([
       self.registration.showNotification(title, {
         body,
         icon: './192x192.png',
@@ -75,8 +93,8 @@ self.addEventListener('push', (event) => {
           });
         });
       })
-    ])
-  );
+    ]);
+  })());
 });
 
 self.addEventListener('notificationclick', (event) => {

@@ -4,7 +4,7 @@
 // Pengaturan Hak Akses Role, Sakelar Approval Ganda, & 5 Lapisan Keamanan
 // ============================================================================
 
-const APP_VERSION = '9.9.3';
+const APP_VERSION = '9.9.4';
 const SUPABASE_URL = 'https://ymxpxrrjxnujygabrhsg.supabase.co';
 const SUPABASE_ANON_KEY = 'sb_publishable_AXcmTZqRh9W-Qs0yoEcUdQ_bxLpar50';
 const AUTH_EMAIL_DOMAIN = '@ssmedika.local';
@@ -650,11 +650,57 @@ function getUnitFloorAndRoomText(unitOrName, unitId = null) {
   return { unitObj, rawName, roomClean, floorRaw, floorClean, spokenLocation };
 }
 
-// Menentukan role mana saja yang berhak menerima & mendengar notifikasi dari suatu laporan
+// Menentukan role mana saja yang berhak menerima & mendengar notifikasi sesuai bagian akun
 function getTargetAudioRolesForReport(report) {
   if (!report || isCancelledNurseRecord(report)) return [];
-  // Semua bagian akun (Perawat, Petugas, Teknisi, Dapur, Security, Manajemen) menerima notifikasi
-  return [...ALL_ROLE_KEYS];
+  const notesStr = String(report.notes || '');
+  const shiftStr = String(report.shift || '');
+
+  // 1. Info Pasien Masuk -> Dapur
+  if (notesStr.includes(DAPUR_INFO_TAG) || notesStr.includes('[REQ_TYPE: dapur]') || shiftStr.startsWith('Info Dapur')) {
+    return ['dapur'];
+  }
+  // 2. Alat Makan Dibereskan -> Dapur & Perawat
+  if (notesStr.includes('[DAPUR_CLEARED]')) {
+    return ['perawat'];
+  }
+  // 3. Panggil Teknisi / Tugas Teknisi -> Teknisi
+  if (notesStr.includes('[REQ_TYPE: teknisi]') || shiftStr.startsWith('Panggil Teknisi') || (isRepairRecord(report) && report.final_status !== 'siap')) {
+    return ['teknisi'];
+  }
+  // 4. Pasien Pulang -> Petugas Kebersihan & Dapur
+  if (notesStr.includes('[REQ_TYPE: pulang]') || notesStr.includes(CHECKOUT_RECORD_TAG) || shiftStr.startsWith('Pasien Pulang')) {
+    return ['petugas', 'dapur'];
+  }
+  // 5. Siapkan Kamar -> Petugas Kebersihan & Teknisi (otomatis)
+  if (notesStr.includes('[REQ_TYPE: siapkan]') || shiftStr.startsWith('Siapkan Kamar')) {
+    return ['petugas', 'teknisi'];
+  }
+  // 6. Extrabed / Minta Dibersihkan / Revisi Kebersihan -> Petugas Kebersihan
+  if (notesStr.includes('[REQ_TYPE: extrabed]') || shiftStr.startsWith('Permintaan Extrabed') ||
+      notesStr.includes('[REQ_TYPE: bersihkan]') || shiftStr.startsWith('Minta Dibersihkan') || isRevisionRequested(report)) {
+    return ['petugas'];
+  }
+  // 7. Teknisi selesai -> Perawat / Manajemen
+  if (isRepairRecord(report) && report.final_status === 'siap') {
+    const targets = [];
+    if (requireApprovalPerawat) targets.push('perawat');
+    if (requireApprovalManajemen) targets.push('manajemen');
+    return targets.length ? targets : ['perawat'];
+  }
+  // 8. Kamar Kosong pasca pasien pulang -> Perawat & Security
+  if (String(report.last_checked_by || notesStr).includes('Kosong')) {
+    return ['perawat', 'security'];
+  }
+  // 9. Kamar Siap Pakai (Final Approved) -> Perawat, Security, Manajemen
+  if (isInspectionOfficiallyApproved(report)) {
+    return ['perawat', 'security', 'manajemen'];
+  }
+  // 10. Laporan ceklis kamar dari Petugas menunggu Approval -> Perawat / Manajemen
+  const targets = [];
+  if (requireApprovalPerawat) targets.push('perawat');
+  if (requireApprovalManajemen) targets.push('manajemen');
+  return targets.length ? targets : ['perawat', 'manajemen'];
 }
 
 function shouldCurrentUserHearAlert(report) {
@@ -725,11 +771,12 @@ function getSpokenTextForReport(report) {
 
 async function dispatchWebPushToRoles(targetRoles, payloadData) {
   if (!navigator.onLine || typeof db === 'undefined' || !db.functions) return;
-  const allRoles = Array.from(new Set([...(Array.isArray(targetRoles) ? targetRoles : []), ...ALL_ROLE_KEYS]));
+  const roles = Array.from(new Set((Array.isArray(targetRoles) ? targetRoles : []).map(r => String(r).toLowerCase()).filter(Boolean)));
+  if (roles.length === 0) return;
   try {
     await db.functions.invoke(PUSH_EDGE_FUNCTION_NAME, {
       body: {
-        roles: allRoles,
+        roles,
         title: payloadData.title,
         body: payloadData.body,
         spokenText: payloadData.spokenText,
@@ -1346,6 +1393,10 @@ function openNurseActionModal(unitId, unitName, actionKey) {
     return alert('Akun Anda tidak memiliki hak akses untuk memanggil Teknisi.');
   }
 
+  const targetUnitObj = unitsData.find(u => String(u.id) === String(unitId));
+  if (targetUnitObj && getEffectiveUnitStatus(targetUnitObj) === 'maintenance') {
+    return alert('Kamar ini sedang dalam status MAINTENANCE (Inaktif). Perawat tidak dapat memproses kamar sampai Teknisi mengembalikan statusnya menjadi Kosong.');
+  }
   if (actionKey === 'siapkan' && isSiapkanLockedForUnit(unitId)) {
     return alert('Tombol "Siapkan Kamar" sudah terkunci karena persiapan/penggunaan kamar sedang berjalan. Tekan "Batalkan Kamar" atau "Pasien Pulang" untuk mengaktifkannya kembali.');
   }
@@ -1419,24 +1470,28 @@ function openNurseActionModal(unitId, unitName, actionKey) {
     btnSubmit.textContent = 'Siapkan Kamar';
 
     if (techChecklistBox) {
-      const categories = (getDamageCategoryList().length > 0
-        ? getDamageCategoryList()
-        : DEFAULT_DAMAGE_CATEGORIES.slice(0, 6).map(n => ({ name: n })))
-        .filter(c => normalizeText(c.name) !== 'lainnya');
       techChecklistBox.classList.remove('hidden');
       techChecklistBox.innerHTML = `
         <div class="flex items-center justify-between gap-2">
-          <label class="text-[11px] font-extrabold text-purple-950">🔧 Pengecekan Teknisi (Otomatis Tercentang)</label>
-          <span class="text-[9px] font-bold px-2 py-0.5 rounded-full bg-purple-600 text-white">Otomatis ke Teknisi</span>
+          <label class="text-[11px] font-extrabold text-purple-950">🔧 Pengecekan Rutin Teknisi</label>
+          <span class="text-[9px] font-bold px-2 py-0.5 rounded-full bg-purple-600 text-white">Otomatis Terkirim</span>
         </div>
-        <p class="text-[10px] text-purple-800">Seluruh item pengecekan fasilitas kamar otomatis diteruskan ke Teknisi tanpa perlu dicentang manual.</p>
-        <div class="grid grid-cols-1 sm:grid-cols-2 gap-1.5">
-          ${categories.map(c => `
-            <label class="flex items-center gap-2 bg-white px-2.5 py-1.5 rounded-xl border border-purple-200 text-[10.5px] font-semibold text-slate-700 cursor-pointer">
-              <input type="checkbox" checked class="nurse-siapkan-tech-chk w-3.5 h-3.5 accent-purple-600" value="${escapeHtml(c.name)}" />
-              <span class="truncate">${escapeHtml(c.name)}</span>
-            </label>
-          `).join('')}
+        <p class="text-[10px] text-purple-800">Tugas ceklis rutin fasilitas kamar otomatis dikirim ke bagian Teknisi saat Anda menekan <strong>Siapkan Kamar</strong>.</p>
+        <div class="mt-2.5 pt-2.5 border-t border-purple-200/80 space-y-2 rounded-xl bg-amber-50/90 border border-amber-200 p-2.5">
+          <div class="flex items-center justify-between">
+            <label class="text-[11px] font-extrabold text-amber-950">🍽️ Pemberitahuan Bagian Dapur (Opsional)</label>
+            <span class="text-[9px] font-bold px-2 py-0.5 rounded-full bg-amber-500 text-white">Opsional</span>
+          </div>
+          <div class="grid grid-cols-1 sm:grid-cols-3 gap-2">
+            <div>
+              <label class="block text-[9.5px] font-bold text-amber-900 mb-0.5">Jam Pasien Masuk</label>
+              <input type="time" id="nurse-siapkan-dapur-time" class="w-full px-2.5 py-1.5 rounded-lg bg-white border border-amber-200 text-[11px] font-bold text-slate-800" />
+            </div>
+            <div class="sm:col-span-2">
+              <label class="block text-[9.5px] font-bold text-amber-900 mb-0.5">Catatan / Jenis Diet Dapur</label>
+              <input type="text" id="nurse-siapkan-dapur-note" maxlength="180" placeholder="Opsional: Diet lunak, tanpa gula, alergi..." class="w-full px-2.5 py-1.5 rounded-lg bg-white border border-amber-200 text-[11px] text-slate-800" />
+            </div>
+          </div>
         </div>
       `;
     }
@@ -1463,18 +1518,30 @@ async function submitNurseModalAction() {
     return;
   }
 
-  const checkedTechItems = Array.from(document.querySelectorAll('.nurse-siapkan-tech-chk:checked')).map(el => sanitizeInput(el.value, 80));
-  const combinedTechItems = checkedTechItems.join(', ');
+  let combinedTechItems = '';
+  if (actionKey === 'siapkan') {
+    const categories = (getDamageCategoryList().length > 0
+      ? getDamageCategoryList()
+      : DEFAULT_DAMAGE_CATEGORIES.slice(0, 6).map(n => ({ name: n })))
+      .filter(c => normalizeText(c.name) !== 'lainnya');
+    combinedTechItems = categories.map(c => sanitizeInput(c.name, 80)).filter(Boolean).join(', ') || 'Ceklis Rutin Fasilitas Kamar';
+  }
+  const dapurTimeVal = sanitizeTimeInput(document.getElementById('nurse-siapkan-dapur-time')?.value || '');
+  const dapurNoteVal = sanitizeInput(document.getElementById('nurse-siapkan-dapur-note')?.value || '', 180);
 
   closeActiveModal('modal-nurse-action');
-  await sendNurseRoomAction(unitId, unitName, actionKey, descVal, techCat, true, combinedTechItems);
+  await sendNurseRoomAction(unitId, unitName, actionKey, descVal, techCat, true, combinedTechItems, { dapurTime: dapurTimeVal, dapurNote: dapurNoteVal });
 }
 
-async function sendNurseRoomAction(unitId, unitName, actionKey, extraDesc = '', techCategory = '', skipConfirm = false, teknisiItemsStr = '') {
+async function sendNurseRoomAction(unitId, unitName, actionKey, extraDesc = '', techCategory = '', skipConfirm = false, teknisiItemsStr = '', dapurOpt = null) {
   const cleanExtra = sanitizeInput(extraDesc, 250);
   const cleanTechCat = sanitizeInput(techCategory, 80);
   const cleanTechItems = sanitizeInput(teknisiItemsStr, 250);
   const loc = getUnitFloorAndRoomText(unitName, unitId);
+  const unitObjCheck = unitsData.find(u => String(u.id) === String(unitId));
+  if (unitObjCheck && getEffectiveUnitStatus(unitObjCheck) === 'maintenance') {
+    return alert('Kamar sedang dalam status MAINTENANCE (Inaktif). Perawat tidak dapat memproses kamar sampai Teknisi mengembalikan statusnya ke Kosong.');
+  }
 
   if (actionKey === 'siapkan') {
     if (!hasRolePermission('act_siapkan_kamar')) return alert('Anda tidak memiliki izin Siapkan Kamar.');
@@ -1600,7 +1667,7 @@ async function sendNurseRoomAction(unitId, unitName, actionKey, extraDesc = '', 
       markEventAsSpoken(getReportEventKey(insertedRows[0]));
     }
 
-    await dispatchWebPushToRoles(['petugas'], {
+    await dispatchWebPushToRoles(['petugas', 'dapur'], {
       title: `Pasien Pulang: ${unitName}`,
       body: spokenMessage,
       spokenText: spokenMessage,
@@ -1763,6 +1830,42 @@ async function sendNurseRoomAction(unitId, unitName, actionKey, extraDesc = '', 
     unit_name: unitName,
     floor: loc.floorClean
   });
+
+  if (isSiapkan && dapurOpt && (dapurOpt.dapurTime || dapurOpt.dapurNote)) {
+    const jamDapur = dapurOpt.dapurTime || jamReq;
+    const catDapur = dapurOpt.dapurNote || 'Persiapan pasien baru masuk';
+    const dapurSpoken = `Perhatian bagian dapur, informasi pasien masuk untuk ${loc.spokenLocation} pukul ${jamDapur.replace(':', ' lewat ')}. ${catDapur}`;
+    const { data: dIns } = await db.from('room_inspections').insert([{
+      unit_id: unitId,
+      unit_name: unitName,
+      inspector_name: nurseName,
+      inspector_role: currentUser?.role || 'perawat',
+      shift: `Info Dapur • Masuk ${jamDapur} WIB`,
+      readiness_score: 100,
+      final_status: 'siap',
+      duration_seconds: 0,
+      checklist_data: [{ item: `Jam Pasien Masuk: ${jamDapur} WIB`, checked: true }],
+      notes: composeNotesWithMetadata(
+        nurseName,
+        `Info Dapur oleh ${nurseName} (Pasien Masuk ${jamDapur})`,
+        catDapur,
+        `${DAPUR_INFO_TAG}
+[REQ_TYPE: dapur]
+[JAM_MASUK: ${jamDapur}]
+${catDapur}`
+      ),
+      photo_room_url: null,
+      photo_toilet_url: null
+    }]).select();
+    if (dIns?.[0]) markEventAsSpoken(getReportEventKey(dIns[0]));
+    await dispatchWebPushToRoles(['dapur'], {
+      title: `Info Pasien Masuk (Dapur): ${unitName}`,
+      body: `Masuk pukul ${jamDapur} WIB • ${catDapur}`,
+      spokenText: dapurSpoken,
+      unit_name: unitName,
+      floor: loc.floorClean
+    });
+  }
 
   await logAuditEvent(prefixTitle, unitName, cleanExtra || 'Menggunakan Ceklis Pembersihan Rutin / Standar');
   await loadAllData();
@@ -2547,6 +2650,63 @@ function handleIncomingNewReport(report) {
 }
 
 // ==================== DASHBOARD & KARTU KAMAR ====================
+let activeDashboardStatusFilter = 'all';
+function setDashboardStatusFilter(statusKey) {
+  activeDashboardStatusFilter = statusKey || 'all';
+  renderDashboard();
+}
+
+async function setUnitMaintenanceStatus(unitId, toMaintenance, reasonNote = '') {
+  if (!isTeknisiRole() && !isManagerRole()) {
+    return alert('Hanya Teknisi atau Manajemen yang dapat mengubah status Maintenance kamar.');
+  }
+  const unit = unitsData.find(u => String(u.id) === String(unitId));
+  if (!unit) return alert('Unit kamar tidak ditemukan.');
+
+  const actor = currentUser?.full_name || 'Teknisi';
+  if (toMaintenance) {
+    const cleanReason = sanitizeInput(reasonNote || '', 180) || 'Sedang dalam perbaikan / maintenance';
+    const { error } = await db.from('master_units').update({
+      status: 'maintenance',
+      last_checked_by: `MAINTENANCE (Inaktif) • ${actor}: ${cleanReason}`,
+      last_checked_at: new Date().toISOString()
+    }).eq('id', unit.id);
+    if (error) return alert('Gagal mengubah status kamar ke Maintenance: ' + error.message);
+    await logAuditEvent('Set Kamar Maintenance (Inaktif)', unit.unit_name, cleanReason);
+    await dispatchWebPushToRoles(['perawat', 'teknisi', 'manajemen', 'security'], {
+      title: `Kamar Maintenance (Inaktif): ${unit.unit_name}`,
+      body: `${unit.unit_name} dinonaktifkan sementara untuk maintenance oleh ${actor}.`,
+      spokenText: `Perhatian, ${unit.unit_name} masuk status maintenance dan tidak dapat diproses sementara.`,
+      unit_name: unit.unit_name
+    });
+    await loadAllData();
+    alert(`${unit.unit_name} kini berstatus MAINTENANCE (Inaktif bagi Perawat).`);
+  } else {
+    const { error } = await db.from('master_units').update({
+      status: 'kosong',
+      last_checked_by: `Selesai Maintenance (Kosong) oleh ${actor}`,
+      last_checked_at: new Date().toISOString()
+    }).eq('id', unit.id);
+    if (error) return alert('Gagal mengaktifkan kembali kamar: ' + error.message);
+    await logAuditEvent('Selesai Maintenance -> Kosong', unit.unit_name, `Diaktifkan kembali oleh ${actor}`);
+    await dispatchWebPushToRoles(['perawat', 'teknisi', 'manajemen', 'security'], {
+      title: `Kamar Aktif Kembali (Kosong): ${unit.unit_name}`,
+      body: `${unit.unit_name} sudah selesai maintenance dan kini berstatus KOSONG.`,
+      spokenText: `Perhatian, ${unit.unit_name} selesai maintenance dan kembali berstatus kosong.`,
+      unit_name: unit.unit_name
+    });
+    await loadAllData();
+    alert(`${unit.unit_name} sudah diaktifkan kembali dengan status KOSONG.`);
+  }
+}
+
+function submitTeknisiMaintenanceForm() {
+  const unitId = document.getElementById('maint-unit-select')?.value;
+  const note = document.getElementById('maint-reason-input')?.value || '';
+  if (!unitId) return alert('Pilih kamar terlebih dahulu.');
+  setUnitMaintenanceStatus(unitId, true, note);
+}
+
 function renderDashboard() {
   applyNurseDashboardVisibility();
   const siap = unitsData.filter(u => getEffectiveUnitStatus(u) === 'siap').length;
@@ -2571,6 +2731,23 @@ function renderDashboard() {
     }
   }
 
+  const filterBar = document.getElementById('dashboard-status-filter-bar');
+  const countMatches = (fn) => unitsData.filter(u => fn(getEffectiveUnitStatus(u))).length;
+  const filterDefs = [
+    { key: 'all', label: 'Semua', count: unitsData.length },
+    { key: 'siap', label: 'Siap Pakai', count: countMatches(s => s === 'siap') },
+    { key: 'kosong', label: 'Kosong', count: countMatches(s => s === 'kosong' || s === 'dibersihkan') },
+    { key: 'proses_disiapkan', label: 'Proses Disiapkan', count: countMatches(s => s === 'proses_disiapkan') },
+    { key: 'pending_approval', label: 'Menunggu Approve', count: countMatches(s => s === 'pending_approval' || s === 'pending_approval_mgmt') },
+    { key: 'maintenance', label: 'Maintenance', count: countMatches(s => s === 'maintenance' || s === 'perlu_perbaikan') }
+  ];
+  if (filterBar) {
+    filterBar.innerHTML = filterDefs.map(f => {
+      const isActive = activeDashboardStatusFilter === f.key;
+      return `<button type="button" onclick="setDashboardStatusFilter('${f.key}')" class="shrink-0 px-3 py-1.5 rounded-full text-[10.5px] font-extrabold border transition ${isActive ? 'bg-teal-600 text-white border-teal-600 shadow-sm' : 'bg-white text-slate-600 border-slate-200 hover:bg-slate-50'}">${f.label} <span class="ml-0.5 opacity-80">(${f.count})</span></button>`;
+    }).join('');
+  }
+
   const grid = document.getElementById('dashboard-unit-grid');
   if (!grid) return;
   if (unitsData.length === 0) {
@@ -2578,7 +2755,21 @@ function renderDashboard() {
     return;
   }
 
-  grid.innerHTML = unitsData.map((u) => {
+  const filteredUnits = unitsData.filter(u => {
+    const eff = getEffectiveUnitStatus(u);
+    if (activeDashboardStatusFilter === 'all') return true;
+    if (activeDashboardStatusFilter === 'kosong') return eff === 'kosong' || eff === 'dibersihkan';
+    if (activeDashboardStatusFilter === 'pending_approval') return eff === 'pending_approval' || eff === 'pending_approval_mgmt';
+    if (activeDashboardStatusFilter === 'maintenance') return eff === 'maintenance' || eff === 'perlu_perbaikan';
+    return eff === activeDashboardStatusFilter;
+  });
+
+  if (filteredUnits.length === 0) {
+    grid.innerHTML = '<div class="col-span-full text-center py-8 text-xs text-slate-400 bg-white/70 rounded-2xl border border-slate-200">Tidak ada kamar dengan status ini.</div>';
+    return;
+  }
+
+  grid.innerHTML = filteredUnits.map((u) => {
     const eff = getEffectiveUnitStatus(u);
     const latestRep = getLatestInspectionForUnit(u.id, u.unit_name);
     const safeUnitName = escapeHtml(u.unit_name || '');
@@ -2593,7 +2784,7 @@ function renderDashboard() {
       perlu_perbaikan: { label: 'PERLU PERBAIKAN', bg: 'bg-rose-100 text-rose-800', border: 'border-rose-300' },
       dibersihkan: { label: 'MENUNGGU DIBERSIHKAN', bg: 'bg-amber-100 text-amber-800', border: 'border-amber-300' },
       kosong: { label: 'KOSONG', bg: 'bg-slate-200 text-slate-700', border: 'border-slate-300' },
-      maintenance: { label: 'MAINTENANCE / TEKNISI', bg: 'bg-purple-100 text-purple-800', border: 'border-purple-300' }
+      maintenance: { label: 'MAINTENANCE (INAKTIF)', bg: 'bg-purple-100 text-purple-800', border: 'border-purple-300' }
     };
     const st = statusMap[eff] || statusMap.kosong;
 
@@ -2605,7 +2796,7 @@ function renderDashboard() {
     const canApproveStage =
       (eff === 'pending_approval' && (isPerawatRole() || (isManagerRole() && !requireApprovalPerawat))) ||
       (eff === 'pending_approval_mgmt' && isManagerRole());
-    const canApprove = hasRolePermission('act_approve_kamar') && Boolean(latestRep) && canApproveStage;
+    const canApprove = hasRolePermission('act_approve_kamar') && Boolean(latestRep) && canApproveStage && eff !== 'maintenance';
 
     // Tanpa permintaan aktif: cukup tombol Siapkan Kamar. Setelah permintaan dibuat, tombol lain muncul.
     const locked = isSiapkanLockedForUnit(u.id);
@@ -2658,8 +2849,22 @@ function renderDashboard() {
               <span>Panggil Teknisi</span>
             </button>` : '';
 
+    const isMaint = eff === 'maintenance';
+    const isTechOrMgr = isTeknisiRole() || isManagerRole();
     let actionArea = '';
-    if (hasActiveRequest) {
+    if (isMaint) {
+      actionArea = `
+        <div class="pt-1.5 border-t border-purple-200 space-y-2">
+          <p class="text-[10.5px] font-bold text-purple-800 bg-purple-50 px-2.5 py-1.5 rounded-xl border border-purple-200">
+            ⛔ Kamar Inaktif (Maintenance). Perawat tidak dapat memproses kamar sampai Teknisi mengembalikannya menjadi Kosong.
+          </p>
+          ${isTechOrMgr ? `
+            <button type="button" onclick="setUnitMaintenanceStatus('${safeId}', false)" class="w-full py-2 px-2 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl text-[10.5px] font-extrabold shadow-sm">
+              ✅ Selesai Maintenance (Aktifkan -> Kosong)
+            </button>
+          ` : ''}
+        </div>`;
+    } else if (hasActiveRequest) {
       const activeBtns = [btnExtrabed, btnBatalkan, btnPulang, btnDapur, btnTeknisi].filter(Boolean);
       actionArea = `
         <div class="pt-1.5 border-t border-slate-100 space-y-1.5">
@@ -2812,7 +3017,7 @@ async function approveReportById(reportId) {
       unit_name: rep.unit_name
     });
   } else {
-    await dispatchWebPushToRoles(ALL_ROLE_KEYS, {
+    await dispatchWebPushToRoles(['perawat', 'security', 'manajemen'], {
       title: `Kamar Siap Pakai: ${rep.unit_name}`,
       body: `${approveLoc.spokenLocation} sudah di-approve oleh ${approverName} dan berstatus SIAP PAKAI.`,
       spokenText: `${approveLoc.spokenLocation} sudah di-approve dan berstatus siap pakai.`,
@@ -3323,6 +3528,26 @@ function ensureRepairNavigationAndSection() {
         </form>
       </div>
 
+      <!-- MENU STATUS MAINTENANCE KAMAR (INAKTIF UNTUK PERAWAT) -->
+      <div id="teknisi-maintenance-section" class="glass-card rounded-3xl p-4 shadow-sm border border-purple-200 space-y-3">
+        <div class="flex items-center justify-between gap-2">
+          <div>
+            <span class="text-[9.5px] font-extrabold uppercase tracking-wider text-purple-700">Kontrol Status Kamar</span>
+            <h3 class="text-xs sm:text-sm font-extrabold text-slate-900">Kamar Maintenance / Perbaikan (Inaktif)</h3>
+            <p class="text-[10.5px] text-slate-500">Kamar berstatus Maintenance menjadi inaktif dan tidak dapat diproses Perawat sampai Teknisi mengubahnya kembali menjadi Kosong.</p>
+          </div>
+          <span id="maint-active-badge" class="shrink-0 text-[10px] font-extrabold px-2.5 py-1 rounded-full bg-purple-100 text-purple-800">0 Kamar</span>
+        </div>
+        <div class="grid grid-cols-1 sm:grid-cols-12 gap-2">
+          <select id="maint-unit-select" class="sm:col-span-4 px-3 py-2 rounded-xl bg-slate-50 border border-slate-200 text-xs font-bold text-slate-800"></select>
+          <input type="text" id="maint-reason-input" maxlength="180" placeholder="Keterangan perbaikan / maintenance..." class="sm:col-span-5 px-3 py-2 rounded-xl bg-slate-50 border border-slate-200 text-xs text-slate-800" />
+          <button type="button" onclick="submitTeknisiMaintenanceForm()" class="sm:col-span-3 py-2 px-3 bg-purple-600 hover:bg-purple-700 text-white rounded-xl text-[11px] font-extrabold shadow-sm">
+            🔧 Set Maintenance
+          </button>
+        </div>
+        <div id="teknisi-maintenance-list" class="space-y-2"></div>
+      </div>
+
       <!-- DAFTAR TUGAS TEKNISI -->
       <div class="space-y-2.5">
         <div class="flex items-center justify-between px-1">
@@ -3537,6 +3762,36 @@ function renderRepairHistoryList() {
   const repairs = getRepairReports().filter(r => !isCancelledNurseRecord(r));
   const activeRepairs = repairs.filter(r => getRepairTaskStatus(r) !== 'selesai');
   const doneRepairs = repairs.filter(r => getRepairTaskStatus(r) === 'selesai');
+
+  const maintSelect = document.getElementById('maint-unit-select');
+  if (maintSelect) {
+    const nonMaint = unitsData.filter(u => getEffectiveUnitStatus(u) !== 'maintenance');
+    maintSelect.innerHTML = nonMaint.length
+      ? nonMaint.map(u => `<option value="${escapeHtml(u.id)}">${escapeHtml(u.unit_code)} - ${escapeHtml(u.unit_name)}</option>`).join('')
+      : '<option value="">Semua kamar sudah maintenance</option>';
+  }
+  const maintUnits = unitsData.filter(u => getEffectiveUnitStatus(u) === 'maintenance');
+  const maintBadge = document.getElementById('maint-active-badge');
+  if (maintBadge) maintBadge.textContent = `${maintUnits.length} Kamar`;
+  const maintListEl = document.getElementById('teknisi-maintenance-list');
+  if (maintListEl) {
+    maintListEl.innerHTML = maintUnits.length === 0
+      ? '<p class="text-[11px] text-slate-400 text-center py-2">Tidak ada kamar yang sedang berstatus Maintenance.</p>'
+      : maintUnits.map(u => `
+          <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2 p-3 rounded-2xl bg-purple-50 border border-purple-200">
+            <div class="min-w-0">
+              <div class="flex items-center gap-1.5">
+                <span class="text-[10px] font-extrabold px-2 py-0.5 rounded bg-purple-600 text-white">INAKTIF</span>
+                <h4 class="text-xs font-extrabold text-slate-900 truncate">${escapeHtml(u.unit_code)} - ${escapeHtml(u.unit_name)}</h4>
+              </div>
+              <p class="text-[10.5px] text-purple-800 mt-0.5 truncate">${escapeHtml(u.last_checked_by || 'Maintenance')}</p>
+            </div>
+            <button type="button" onclick="setUnitMaintenanceStatus('${escapeHtml(u.id)}', false)" class="shrink-0 py-1.5 px-3 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl text-[10.5px] font-extrabold shadow-xs">
+              ✅ Kembalikan ke Kosong
+            </button>
+          </div>
+        `).join('');
+  }
 
   if (activeCountEl) activeCountEl.textContent = activeRepairs.length;
   if (doneCountEl) doneCountEl.textContent = doneRepairs.length;
@@ -3773,6 +4028,7 @@ async function enterApp() {
   const startTab = savedTab || getDefaultTabForCurrentUser();
   await switchTab(startTab, true);
   await loadAllData();
+  syncDeviceRoleToCache(currentUser.role);
   startRealtimeReportListener();
   ensurePushSubscription(false);
   updateNotificationPermissionUI();
@@ -3788,6 +4044,7 @@ async function logout() {
   localStorage.removeItem('ck_session_exp');
   localStorage.removeItem('ck_session_role_sig');
   localStorage.removeItem('ck_last_tab');
+  syncDeviceRoleToCache('');
   document.documentElement.classList.remove('has-session');
   location.reload();
 }
@@ -4291,7 +4548,7 @@ async function processRepairRequestSubmit(alsoWa = false) {
   if (ins?.[0]) markEventAsSpoken(getReportEventKey(ins[0]));
 
   const locRepair = getUnitFloorAndRoomText(unit.unit_name, unit.id);
-  await dispatchWebPushToRoles(ALL_ROLE_KEYS, {
+  await dispatchWebPushToRoles(['teknisi', 'manajemen'], {
     title: `Pengajuan Perbaikan: ${unit.unit_name}`,
     body: `${cat}: ${detail}`,
     spokenText: `Perhatian teknisi, ada pengajuan perbaikan di ${locRepair.spokenLocation}. ${detail}`,
@@ -5735,21 +5992,88 @@ function showInAppBanner(report) {
 function hideToastBanner() { document.getElementById('live-toast-banner')?.classList.add('hidden'); }
 function openLatestNotifFromBanner() { hideToastBanner(); openNotificationDrawer(); }
 
-function openNotificationDrawer() {
+let activeNotifFilter = 'today';
+const readNotifIds = new Set(JSON.parse(localStorage.getItem('ck_read_notif_ids_v1') || '[]'));
+
+function saveReadNotifIds() {
+  try {
+    localStorage.setItem('ck_read_notif_ids_v1', JSON.stringify(Array.from(readNotifIds).slice(-250)));
+  } catch (e) {}
+}
+
+function markNotifAsRead(id) {
+  if (!id) return;
+  readNotifIds.add(String(id));
+  saveReadNotifIds();
+  renderNotificationDrawerList();
+}
+
+function markAllNotifsAsRead() {
+  inspectionsData.slice(0, 100).forEach(r => { if (r?.id) readNotifIds.add(String(r.id)); });
+  saveReadNotifIds();
   unreadNotifCount = 0;
   document.getElementById('notif-unread-badge')?.classList.add('hidden');
+  renderNotificationDrawerList();
+}
+
+function setNotifFilter(filterMode) {
+  activeNotifFilter = filterMode || 'today';
+  ['unread', 'today', 'all'].forEach(k => {
+    const btn = document.getElementById(`notif-filter-${k}`);
+    if (!btn) return;
+    if (k === activeNotifFilter) {
+      btn.className = 'py-1.5 px-2 rounded-lg text-[10px] font-extrabold bg-white text-teal-700 shadow-xs';
+    } else {
+      btn.className = 'py-1.5 px-2 rounded-lg text-[10px] font-extrabold text-slate-600';
+    }
+  });
+  renderNotificationDrawerList();
+}
+
+function renderNotificationDrawerList() {
   const listEl = document.getElementById('notif-drawer-list');
-  if (listEl) {
-    listEl.innerHTML = inspectionsData.slice(0, 25).map(r => `
-      <div class="p-3 rounded-2xl bg-slate-50 border border-slate-200 space-y-1">
-        <div class="flex items-center justify-between">
-          <span class="text-xs font-extrabold text-slate-900">${escapeHtml(r.unit_name)}</span>
-          <span class="text-[9.5px] font-bold text-slate-500">${escapeHtml(r.shift)}</span>
+  if (!listEl) return;
+  const todayYmd = getLocalYmdFromDate(new Date());
+  const roleScoped = inspectionsData.filter(r => {
+    if (!r || isCancelledNurseRecord(r)) return false;
+    if (!currentUser || isManagerRole()) return true;
+    const targets = getTargetAudioRolesForReport(r);
+    return targets.length === 0 || targets.includes(currentUser.role);
+  });
+
+  const filtered = roleScoped.filter(r => {
+    if (activeNotifFilter === 'unread') return !readNotifIds.has(String(r.id));
+    if (activeNotifFilter === 'today') return r.created_at && getLocalYmd(r.created_at) === todayYmd;
+    return true;
+  }).slice(0, 40);
+
+  if (filtered.length === 0) {
+    listEl.innerHTML = '<div class="py-6 text-center text-xs text-slate-400">Tidak ada notifikasi pada filter ini.</div>';
+    return;
+  }
+
+  listEl.innerHTML = filtered.map(r => {
+    const isRead = readNotifIds.has(String(r.id));
+    const timeStr = r.created_at ? new Date(r.created_at).toLocaleString('id-ID', { day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit' }) : '';
+    return `
+      <div onclick="markNotifAsRead('${escapeHtml(r.id)}')" class="p-3 rounded-2xl cursor-pointer transition border space-y-1 ${isRead ? 'bg-slate-50 border-slate-200' : 'bg-teal-50/70 border-teal-300 shadow-xs'}">
+        <div class="flex items-center justify-between gap-2">
+          <div class="flex items-center gap-1.5 min-w-0">
+            ${!isRead ? '<span class="w-2 h-2 rounded-full bg-teal-600 shrink-0"></span>' : ''}
+            <span class="text-xs font-extrabold text-slate-900 truncate">${escapeHtml(r.unit_name)}</span>
+          </div>
+          <span class="text-[9.5px] font-bold text-slate-500 shrink-0">${escapeHtml(timeStr || r.shift)}</span>
         </div>
         <p class="text-[11px] text-slate-600">${escapeHtml(getSpokenTextForReport(r))}</p>
       </div>
-    `).join('');
-  }
+    `;
+  }).join('');
+}
+
+function openNotificationDrawer() {
+  unreadNotifCount = 0;
+  document.getElementById('notif-unread-badge')?.classList.add('hidden');
+  setNotifFilter(activeNotifFilter || 'today');
   openModalWithHistory('modal-notifications');
 }
 
@@ -5825,6 +6149,16 @@ function urlBase64ToUint8Array(base64String) {
   const base64 = (base64String + padding).replace(/-/g, '+').replace(/_/g, '/');
   return Uint8Array.from(atob(base64), c => c.charCodeAt(0));
 }
+async function syncDeviceRoleToCache(role) {
+  try {
+    if (!('caches' in window)) return;
+    const cache = await caches.open('ck-role-meta');
+    await cache.put('/__ck_role.json', new Response(JSON.stringify({ role: String(role || '').toLowerCase() }), {
+      headers: { 'Content-Type': 'application/json' }
+    }));
+  } catch (e) {}
+}
+
 async function ensurePushSubscription(showStatus = false) {
   if (!('serviceWorker' in navigator) || !('PushManager' in window)) return null;
   if (Notification.permission !== 'granted') return null;
@@ -5962,78 +6296,100 @@ function openFirstPendingApproval() {
   if (rep) openReportInForm(rep.id);
   else alert(`Menunggu laporan checklist dari Petugas untuk ${u.unit_name}.`);
 }
+let activePopupReportId = null;
+
 async function openReportInForm(reportId) {
   const rep = inspectionsData.find(r => String(r.id) === String(reportId));
   if (!rep) return alert('Data laporan untuk ditinjau tidak ditemukan. Silakan tekan Refresh.');
-  await switchTab('inspect', false, true, true);
-  if (isPetugasRole()) syncOfficerInspectLanding(true);
-  else {
-    document.getElementById('inspect-form-card')?.classList.remove('hidden');
-    document.getElementById('officer-empty-state')?.classList.add('hidden');
+
+  // Untuk Tinjau & Approve: tampilkan HANYA pop-up rincian tanpa membuka form ceklis kamar
+  if (!isPetugasRole() || hasRolePermission('act_approve_kamar')) {
+    activePopupReportId = rep.id;
+    const meta = parseNotesMetadata(rep.notes);
+    const titleEl = document.getElementById('approve-preview-title');
+    const metaEl = document.getElementById('approve-preview-meta');
+    if (titleEl) titleEl.textContent = rep.unit_name || 'Kamar';
+    if (metaEl) metaEl.textContent = `${rep.shift || '-'} • Pelaksana: ${meta.executor || rep.inspector_name || '-'} • Skor: ${rep.readiness_score ?? 0}%`;
+
+    const photosEl = document.getElementById('approve-preview-photos');
+    if (photosEl) {
+      const imgs = [rep.photo_room_url, rep.photo_toilet_url].filter(Boolean);
+      if (imgs.length > 0) {
+        photosEl.innerHTML = imgs.map(src => `<img src="${escapeHtml(src)}" onclick="zoomPhoto(this.src)" class="w-full h-28 object-cover rounded-xl border cursor-pointer" />`).join('');
+        photosEl.classList.remove('hidden');
+      } else {
+        photosEl.innerHTML = '';
+        photosEl.classList.add('hidden');
+      }
+    }
+
+    const chkEl = document.getElementById('approve-preview-checklist');
+    if (chkEl) {
+      const itemsArr = Array.isArray(rep.checklist_data) ? rep.checklist_data : [];
+      chkEl.innerHTML = itemsArr.length
+        ? itemsArr.map(c => `<div class="flex items-start gap-1.5"><span>${c.checked ? '✅' : '⬜'}</span><span>${escapeHtml(c.item)}</span></div>`).join('')
+        : '<div class="text-slate-400">Tidak ada rincian checklist.</div>';
+    }
+
+    const cleanNote = meta.cleanNotes
+      .replace(CLEANING_ROUTINE_TAG, '')
+      .replace(CLEANING_PULANG_TAG, '')
+      .trim();
+    const notesWrap = document.getElementById('approve-preview-notes-wrap');
+    const notesEl = document.getElementById('approve-preview-notes');
+    if (notesWrap && notesEl) {
+      if (cleanNote) {
+        notesEl.textContent = cleanNote;
+        notesWrap.classList.remove('hidden');
+      } else {
+        notesWrap.classList.add('hidden');
+      }
+    }
+    const revInput = document.getElementById('approve-preview-revision-note');
+    if (revInput) revInput.value = '';
+
+    const canApproveBtn = hasRolePermission('act_approve_kamar');
+    document.getElementById('btn-popup-approve-confirm')?.classList.toggle('hidden', !canApproveBtn);
+    document.getElementById('btn-popup-request-revision')?.classList.toggle('hidden', !canApproveBtn);
+
+    openModalWithHistory('modal-approve-preview');
+    if (window.lucide) lucide.createIcons();
+    return;
   }
+
+  // Fallback jika Petugas membuka form sendiri
+  await switchTab('inspect', false, true, true);
+  syncOfficerInspectLanding(true);
   activeReviewReportId = rep.id;
   const unitSel = document.getElementById('inspect-unit');
   if (unitSel && rep.unit_id) unitSel.value = rep.unit_id;
   setCleaningMode(getCleaningRecordMode(rep));
-
-  const checkedSet = new Set(
-    (Array.isArray(rep.checklist_data) ? rep.checklist_data : [])
-      .filter(c => c && c.checked)
-      .map(c => normalizeText(c.item))
-  );
-  document.querySelectorAll('.inspect-chk').forEach(chk => {
-    chk.checked = checkedSet.has(normalizeText(chk.dataset.name));
-  });
-  updateScore();
-
-  watermarkedPhotos = {
-    room: rep.photo_room_url || null,
-    toilet: rep.photo_toilet_url || null
-  };
-  updatePhotoBoxUI('room', watermarkedPhotos.room);
-  updatePhotoBoxUI('toilet', watermarkedPhotos.toilet);
-
-  const meta = parseNotesMetadata(rep.notes);
-  const notesEl = document.getElementById('inspect-notes');
-  if (notesEl) {
-    notesEl.value = meta.cleanNotes
-      .replace(CLEANING_ROUTINE_TAG, '')
-      .replace(CLEANING_PULANG_TAG, '')
-      .trim();
-  }
-  const detailEl = document.getElementById('inspect-feedback-detail');
-  if (detailEl) detailEl.value = meta.feedbackDetail || '';
-
-  const summaryList = document.getElementById('prefill-checklist-items-list');
-  if (summaryList) {
-    const itemsArr = Array.isArray(rep.checklist_data) ? rep.checklist_data : [];
-    summaryList.innerHTML = itemsArr.length
-      ? itemsArr.map(c => `<div>${c.checked ? '✅' : '⬜'} ${escapeHtml(c.item)}</div>`).join('')
-      : '<div class="text-slate-400">Tidak ada rincian checklist.</div>';
-  }
-  const photoRow = document.getElementById('prefill-photos-preview-row');
-  if (photoRow) {
-    const imgs = [rep.photo_room_url, rep.photo_toilet_url].filter(Boolean);
-    if (imgs.length > 0) {
-      photoRow.innerHTML = imgs.map(src => `<img src="${escapeHtml(src)}" onclick="zoomPhoto(this.src)" class="w-full h-24 object-cover rounded-xl border cursor-pointer" />`).join('');
-      photoRow.classList.remove('hidden');
-    } else {
-      photoRow.innerHTML = '';
-      photoRow.classList.add('hidden');
-    }
-  }
-
-  const banner = document.getElementById('prefill-review-banner');
-  const desc = document.getElementById('prefill-review-desc');
-  if (banner && desc) {
-    desc.innerHTML = `Meninjau laporan <strong>${escapeHtml(rep.unit_name)}</strong> (${escapeHtml(meta.executor || rep.inspector_name)}) • Skor ${rep.readiness_score ?? 0}%`;
-    banner.classList.remove('hidden');
-  }
-  document.getElementById('btn-direct-approve-form')?.classList.toggle('hidden', !hasRolePermission('act_approve_kamar'));
-  document.getElementById('btn-officer-confirm-clean')?.classList.toggle('hidden', !isPetugasRole());
-  document.getElementById('prefill-checklist-summary-box')?.classList.remove('hidden');
   window.scrollTo({ top: 0, behavior: 'smooth' });
-  if (window.lucide) lucide.createIcons();
+}
+
+async function submitPopupApprove() {
+  if (!activePopupReportId) return;
+  const repId = activePopupReportId;
+  closeActiveModal('modal-approve-preview');
+  activePopupReportId = null;
+  await approveReportById(repId);
+}
+
+async function submitPopupRevision() {
+  if (!activePopupReportId) return;
+  const rep = inspectionsData.find(r => String(r.id) === String(activePopupReportId));
+  if (!rep) return;
+  const reason = sanitizeInput(document.getElementById('approve-preview-revision-note')?.value || '', 200);
+  if (!reason) {
+    alert('Tuliskan alasan / bagian yang perlu diperbaiki ulang terlebih dahulu.');
+    document.getElementById('approve-preview-revision-note')?.focus();
+    return;
+  }
+  closeActiveModal('modal-approve-preview');
+  activePopupReportId = null;
+  const detailInput = document.getElementById('inspect-feedback-detail');
+  if (detailInput) detailInput.value = reason;
+  await requestRevisionByManagement(rep.unit_id, rep.unit_name, rep.id);
 }
 
 function loadExistingInspectionToForm(unitId) {
