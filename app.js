@@ -4,7 +4,7 @@
 // Pengaturan Hak Akses Role, Sakelar Approval Ganda, & 5 Lapisan Keamanan
 // ============================================================================
 
-const APP_VERSION = '10.9';
+const APP_VERSION = '10.10';
 const SUPABASE_URL = 'https://ymxpxrrjxnujygabrhsg.supabase.co';
 const SUPABASE_ANON_KEY = 'sb_publishable_AXcmTZqRh9W-Qs0yoEcUdQ_bxLpar50';
 const AUTH_EMAIL_DOMAIN = '@ssmedika.local';
@@ -1975,10 +1975,101 @@ ${catDapur}`
   await logAuditEvent(prefixTitle, unitName, cleanExtra || 'Menggunakan Ceklis Pembersihan Rutin / Standar');
   await loadAllData();
   if (isSiapkan && dapurOpt?.sendWa) {
-    openSiapkanWaDispatchModal(unitName, unitId, cleanExtra, cleanTechItems, dapurOpt);
+    autoSendSiapkanWa(unitName, unitId, cleanExtra, cleanTechItems, dapurOpt);
   } else {
     alert(`Terkirim! Perintah "${prefixTitle}" untuk ${unitName} sudah dikirim ke Petugas Kebersihan.`);
   }
+}
+
+function autoSendSiapkanWa(unitName, unitId, extraNote = '', techItems = '', dapurOpt = null) {
+  const roleTargets = [
+    {
+      role: 'petugas',
+      title: 'Petugas Kebersihan',
+      badge: 'bg-teal-100 text-teal-800',
+      msg: `Halo Petugas Kebersihan, mohon siapkan *${unitName}*.${extraNote ? ` Catatan: ${extraNote}.` : ''}\nBuka form (wajib login): ${buildSafeFormLink('inspect', unitId)}`
+    },
+    {
+      role: 'teknisi',
+      title: 'Teknisi',
+      badge: 'bg-purple-100 text-purple-800',
+      msg: `Halo Teknisi, mohon cek fasilitas *${unitName}* untuk persiapan kamar baru.${techItems ? ` Cek: ${techItems}.` : ''}\nBuka form (wajib login): ${buildSafeFormLink('repair', unitId)}`
+    },
+    {
+      role: 'dapur',
+      title: 'Bagian Dapur',
+      badge: 'bg-amber-100 text-amber-800',
+      msg: `Halo Dapur, ada persiapan pasien masuk di *${unitName}*.${dapurOpt?.dapurTime ? ` Jam: ${dapurOpt.dapurTime} WIB.` : ''}${dapurOpt?.dapurNote ? ` Catatan/Diet: ${dapurOpt.dapurNote}.` : ''}\nBuka menu dapur (wajib login): ${buildSafeFormLink('dapur', unitId)}`
+    }
+  ];
+
+  const savedRecipients = [];
+  roleTargets.forEach(rt => {
+    const accounts = usersData.filter(u => u.role === rt.role && u.is_active !== false);
+    accounts.forEach(acc => {
+      const phone = normalizeWaPhone(waPhonesMap[String(acc.username || '').toLowerCase()] || '');
+      if (phone) {
+        savedRecipients.push({
+          ...rt,
+          full_name: acc.full_name,
+          phone,
+          href: `https://wa.me/${phone}?text=${encodeURIComponent(rt.msg)}`
+        });
+      }
+    });
+  });
+
+  if (!savedRecipients.length) {
+    // Jika belum ada nomor WA tersimpan di Kelola Akun, tampilkan modal pilih manual
+    openSiapkanWaDispatchModal(unitName, unitId, extraNote, techItems, dapurOpt);
+    return;
+  }
+
+  // Langsung buka WhatsApp otomatis untuk semua akun yang sudah memiliki nomor WA (tanpa modal konfirmasi)
+  const openedNames = [];
+  const blockedRecipients = [];
+  savedRecipients.forEach(rec => {
+    let win = null;
+    try {
+      win = window.open(rec.href, '_blank', 'noopener,noreferrer');
+    } catch (e) {
+      win = null;
+    }
+    if (win) {
+      openedNames.push(`${rec.full_name} (${rec.title})`);
+    } else {
+      blockedRecipients.push(rec);
+    }
+  });
+
+  if (!blockedRecipients.length) {
+    alert(`Terkirim! Perintah Siapkan Kamar untuk ${unitName} sudah dikirim dan WhatsApp otomatis dibuka untuk: ${openedNames.join(', ')}.`);
+    return;
+  }
+
+  // Jika browser memblokir tab ke-2/ke-3, tampilkan hanya penerima tersisa yang diblokir (tanpa akun tanpa nomor)
+  const list = document.getElementById('wa-dispatch-list');
+  if (!list) return;
+  list.innerHTML = `
+    <div class="rounded-xl bg-emerald-50 border border-emerald-200 p-2.5 text-[11px] font-bold text-emerald-900">
+      ${openedNames.length ? `WhatsApp otomatis dibuka untuk: ${escapeHtml(openedNames.join(', '))}. ` : ''}Ketuk tombol di bawah untuk melanjutkan kirim ke penerima lainnya (diblokir popup browser):
+    </div>
+    ${blockedRecipients.map(rec => `
+      <div class="rounded-2xl border border-slate-200 bg-slate-50/70 p-3 space-y-2">
+        <div class="flex items-center justify-between gap-2">
+          <span class="text-[10.5px] font-extrabold px-2.5 py-0.5 rounded-full ${rec.badge}">${rec.title}</span>
+          <span class="text-[10px] font-semibold text-slate-500">${escapeHtml(unitName)}</span>
+        </div>
+        <a href="${rec.href}" target="_blank" rel="noopener noreferrer"
+          class="inline-flex items-center justify-between gap-2 w-full px-3 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-[11px] font-extrabold transition">
+          <span>${escapeHtml(rec.full_name)} (+${escapeHtml(rec.phone)})</span>
+          <span>Kirim WA ↗</span>
+        </a>
+      </div>
+    `).join('')}
+  `;
+  openModalWithHistory('modal-wa-dispatch');
+  lucide.createIcons();
 }
 
 function openSiapkanWaDispatchModal(unitName, unitId, extraNote = '', techItems = '', dapurOpt = null) {
