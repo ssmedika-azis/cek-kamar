@@ -2745,6 +2745,7 @@ function applyRepairFormMode(mode, isCekKamar = false) {
   const catWrap = document.getElementById('repair-category-wrap');
   const assigneeWrap = document.getElementById('repair-assignee-wrap');
   const checklistWrap = document.getElementById('repair-checklist-wrap');
+  const photoSec = document.getElementById('repair-photo-section');
   const boxAfter = document.getElementById('box-repair-after');
   const btnDone = document.getElementById('btn-mark-repair-done');
   const notesEl = document.getElementById('repair-notes');
@@ -2759,32 +2760,46 @@ function applyRepairFormMode(mode, isCekKamar = false) {
     catWrap?.classList.remove('hidden');
     assigneeWrap?.classList.add('hidden');
     checklistWrap?.classList.add('hidden');
+    photoSec?.classList.remove('hidden');
     boxAfter?.classList.add('hidden');
-    if (notesEl) notesEl.placeholder = 'Jelaskan kerusakan atau kendala fasilitas yang perlu diperbaiki...';
+    if (notesEl) {
+      notesEl.required = true;
+      notesEl.placeholder = 'Jelaskan kerusakan atau kendala fasilitas yang perlu diperbaiki...';
+    }
   } else {
     if (taskSection && formCard && formCard.parentElement !== taskSection) {
       const listWrap = document.getElementById('teknisi-task-list-wrap');
       if (listWrap) taskSection.insertBefore(formCard, listWrap);
       else taskSection.appendChild(formCard);
     }
+    assigneeWrap?.classList.remove('hidden');
     if (isCekKamar) {
       if (kicker) kicker.textContent = 'Tugas Teknisi • Pengecekan Kamar';
       if (title) title.textContent = 'Form Pengecekan Kesiapan Kamar';
       if (subtitle) subtitle.textContent = 'Periksa kelengkapan & fungsi fasilitas kamar untuk pasien baru';
       catWrap?.classList.add('hidden');
+      checklistWrap?.classList.remove('hidden');
+      photoSec?.classList.add('hidden');
+      boxAfter?.classList.add('hidden');
       if (btnDone) btnDone.textContent = '✅ Selesai Pengecekan Kamar';
-      if (notesEl) notesEl.placeholder = 'Tuliskan hasil pengecekan kamar (misal: AC dingin, listrik & air normal)...';
+      if (notesEl) {
+        notesEl.required = false;
+        notesEl.placeholder = 'Catatan tambahan pengecekan (opsional, misal: Semua fasilitas normal)...';
+      }
     } else {
       if (kicker) kicker.textContent = 'Tugas Teknisi • Penanganan Perbaikan';
       if (title) title.textContent = 'Form Penanganan Perbaikan Fasilitas';
-      if (subtitle) subtitle.textContent = 'Lakukan perbaikan, isi ceklis & lampirkan foto sebelum/sesudah';
+      if (subtitle) subtitle.textContent = 'Lakukan perbaikan & lampirkan foto kondisi awal serta sesudah diperbaiki';
       catWrap?.classList.remove('hidden');
+      checklistWrap?.classList.add('hidden');
+      photoSec?.classList.remove('hidden');
+      boxAfter?.classList.remove('hidden');
       if (btnDone) btnDone.textContent = '✅ Perbaikan Selesai & Tutup Tiket';
-      if (notesEl) notesEl.placeholder = 'Tuliskan detail tindakan perbaikan yang sudah dilakukan...';
+      if (notesEl) {
+        notesEl.required = true;
+        notesEl.placeholder = 'Tuliskan detail tindakan perbaikan yang sudah dilakukan...';
+      }
     }
-    assigneeWrap?.classList.remove('hidden');
-    checklistWrap?.classList.remove('hidden');
-    boxAfter?.classList.remove('hidden');
   }
 }
 
@@ -3930,7 +3945,7 @@ function ensureRepairNavigationAndSection() {
           </div>
 
           <!-- DOKUMENTASI FOTO PERBAIKAN -->
-          <div class="space-y-2">
+          <div id="repair-photo-section" class="space-y-2">
             <label class="block text-[11px] font-extrabold text-slate-700">8. Dokumentasi Perbaikan (Foto Awal &amp; Sesudah)</label>
             <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
               <div id="box-repair-before" class="rounded-2xl border-2 border-dashed border-slate-300 bg-white p-3 text-center space-y-2">
@@ -4301,7 +4316,7 @@ function openRepairReportInForm(reportId) {
   }
 
   document.getElementById('repair-request-buttons')?.classList.add('hidden');
-  document.getElementById('btn-acknowledge-repair')?.classList.toggle('hidden', !(isTeknisiRole() && taskStatus === 'menunggu'));
+  document.getElementById('btn-acknowledge-repair')?.classList.toggle('hidden', !(!isCekKamar && isTeknisiRole() && taskStatus === 'menunggu'));
   document.getElementById('btn-mark-repair-done')?.classList.toggle('hidden', taskStatus === 'selesai');
 
   renderTeknisiChecklist(rep);
@@ -4345,12 +4360,15 @@ async function markActiveRepairAsDone() {
   const rep = getRepairReports().find(r => String(r.id) === String(activeRepairReportId));
   if (!rep) return;
 
-  const detailText = sanitizeInput(document.getElementById('repair-notes')?.value || '', 350);
-  if (!detailText) return alert('Isi keterangan hasil perbaikan terlebih dahulu.');
+  const isPrepTicket = String(rep.notes || '').includes('[SIAPKAN_KAMAR_TECH]') || String(rep.shift || '').includes('Siapkan Kamar');
+  let detailText = sanitizeInput(document.getElementById('repair-notes')?.value || '', 350);
+  if (!detailText) {
+    if (isPrepTicket) detailText = 'Pengecekan fasilitas kamar selesai (normal)';
+    else return alert('Isi keterangan hasil perbaikan terlebih dahulu.');
+  }
 
   const finisherName = currentUser ? currentUser.full_name : 'Teknisi';
   const meta = parseNotesMetadata(rep.notes);
-  const isPrepTicket = String(rep.notes || '').includes('[SIAPKAN_KAMAR_TECH]');
 
   const updatedNotes = withRepairTaskStatus(composeNotesWithMetadata(
     finisherName,
@@ -5012,18 +5030,18 @@ document.getElementById('login-form')?.addEventListener('submit', async (e) => {
     const tokenHash = await computeSha256Hex(shiftToken);
     const expiresAtIso = new Date(Date.now() + SHIFT_SESSION_TTL_MS).toISOString();
 
-    // Catat token sesi acak per shift ke server (jika tabel user_sessions aktif)
-    try {
-      await db.from('user_sessions').insert([{
-        user_id: profile.id,
-        role: profile.role,
-        token_hash: tokenHash,
-        expires_at: expiresAtIso
-      }]);
-    } catch (sessErr) {}
+    // Catat token sesi & audit di latar belakang agar login langsung terbuka tanpa loading lama
+    Promise.resolve(db.from('user_sessions').insert([{
+      user_id: profile.id,
+      role: profile.role,
+      token_hash: tokenHash,
+      expires_at: expiresAtIso
+    }])).catch(() => {});
 
     currentUser = freezeUserProfile(profile);
     clearLoginFailures();
+    localStorage.removeItem('ck_last_tab');
+    sessionStorage.removeItem('ck_pending_goto');
     localStorage.setItem('ck_user', JSON.stringify(currentUser));
     localStorage.setItem('ck_session_token', shiftToken);
     localStorage.setItem('ck_session_exp', String(Date.now() + SHIFT_SESSION_TTL_MS));
@@ -5031,7 +5049,7 @@ document.getElementById('login-form')?.addEventListener('submit', async (e) => {
 
     document.getElementById('login-password').value = '';
     document.documentElement.classList.add('has-session');
-    await logAuditEvent('Login Berhasil', '-', `Sesi shift dibuat untuk role ${currentUser.role}`);
+    Promise.resolve(logAuditEvent('Login Berhasil', '-', `Sesi shift dibuat untuk role ${currentUser.role}`)).catch(() => {});
     enterApp();
   } catch (err) {
     errBox.textContent = err.message || 'Gagal login ke sistem';
@@ -5097,6 +5115,27 @@ function logout() {
   } catch (e) {}
 
   currentUser = null;
+  inspectionsData = [];
+  unitsData = [];
+  itemsData = [];
+  usersData = [];
+  auditLogsData = [];
+  activeRepairReportId = null;
+  teknisiFormOpen = false;
+  activeOfficerTaskId = null;
+  try { sessionStorage.removeItem('ck_pending_goto'); } catch (e) {}
+  if (typeof pollingInterval !== 'undefined' && pollingInterval) {
+    clearInterval(pollingInterval);
+    pollingInterval = null;
+  }
+  if (typeof realtimeChannel !== 'undefined' && realtimeChannel) {
+    try { db.removeChannel(realtimeChannel); } catch (e) {}
+    realtimeChannel = null;
+  }
+  const greetEl = document.getElementById('user-greeting');
+  if (greetEl) greetEl.textContent = 'Halo';
+  const roleBadgeEl = document.getElementById('user-role-badge');
+  if (roleBadgeEl) roleBadgeEl.textContent = '';
   if (typeof timerInterval !== 'undefined' && timerInterval) {
     clearInterval(timerInterval);
     timerInterval = null;
