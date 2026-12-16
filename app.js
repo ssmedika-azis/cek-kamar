@@ -1611,7 +1611,11 @@ function openNurseActionModal(unitId, unitName, actionKey) {
 
   openModalWithHistory('modal-nurse-action');
   lucide.createIcons();
-  setTimeout(() => descInput?.focus(), 120);
+  const modalCard = document.querySelector('#modal-nurse-action > div');
+  if (modalCard) modalCard.scrollTop = 0;
+  if (actionKey !== 'siapkan' && window.innerWidth >= 640) {
+    setTimeout(() => descInput?.focus({ preventScroll: true }), 120);
+  }
 }
 
 async function submitNurseModalAction() {
