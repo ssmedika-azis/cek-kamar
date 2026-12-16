@@ -4,7 +4,7 @@
 // Pengaturan Hak Akses Role, Sakelar Approval Ganda, & 5 Lapisan Keamanan
 // ============================================================================
 
-const APP_VERSION = '10.4';
+const APP_VERSION = '10.6';
 const SUPABASE_URL = 'https://ymxpxrrjxnujygabrhsg.supabase.co';
 const SUPABASE_ANON_KEY = 'sb_publishable_AXcmTZqRh9W-Qs0yoEcUdQ_bxLpar50';
 const AUTH_EMAIL_DOMAIN = '@ssmedika.local';
@@ -4583,39 +4583,146 @@ function renderWasteHistoryList() {
 }
 
 // ==================== NAVIGASI DINAMIS BERDASARKAN ROLE & MATRIKS PERMISSION ====================
+const MGR_ACC_STATE_KEY = 'ck_mgr_acc_state_v1';
+const MGR_NAV_GROUPS = [
+  { key: 'utama', label: 'Operasional Utama', tabs: ['dashboard', 'dapur', 'security'] },
+  { key: 'sanitasi', label: 'Kebersihan & Sanitasi', tabs: ['inspect', 'sampah'] },
+  { key: 'teknisi', label: 'Teknisi & Perbaikan', tabs: ['repair', 'maintenance', 'repair-request'] },
+  { key: 'laporan', label: 'Laporan & Pengaturan', tabs: ['analytics', 'master'] }
+];
+
+function getMgrAccordionState() {
+  try {
+    const raw = JSON.parse(localStorage.getItem(MGR_ACC_STATE_KEY) || '{}');
+    return (raw && typeof raw === 'object') ? raw : {};
+  } catch (e) {
+    return {};
+  }
+}
+
+function saveMgrAccordionState(state) {
+  try {
+    localStorage.setItem(MGR_ACC_STATE_KEY, JSON.stringify(state || {}));
+  } catch (e) {}
+}
+
+function toggleManagerSideDrawer(forceOpen) {
+  const root = document.documentElement;
+  if (!root.classList.contains('manager-side-nav') || root.classList.contains('desktop-mode')) {
+    root.classList.remove('mgr-drawer-open');
+    const bd = document.getElementById('mgr-side-backdrop');
+    if (bd) bd.classList.add('hidden');
+    return;
+  }
+  const willOpen = typeof forceOpen === 'boolean' ? forceOpen : !root.classList.contains('mgr-drawer-open');
+  root.classList.toggle('mgr-drawer-open', willOpen);
+  const bd = document.getElementById('mgr-side-backdrop');
+  if (bd) bd.classList.toggle('hidden', !willOpen);
+}
+
+function closeManagerSideDrawer() {
+  document.documentElement.classList.remove('mgr-drawer-open');
+  const bd = document.getElementById('mgr-side-backdrop');
+  if (bd) bd.classList.add('hidden');
+}
+
+function toggleMgrAccordionGroup(groupKey) {
+  const grp = document.querySelector(`.mgr-acc-group[data-mgr-group="${groupKey}"]`);
+  if (!grp) return;
+  const collapsed = grp.classList.toggle('collapsed');
+  const st = getMgrAccordionState();
+  st[groupKey] = !collapsed;
+  saveMgrAccordionState(st);
+}
+
 function configureNavigationByRole() {
   ensureRepairNavigationAndSection();
   const navGrid = document.getElementById('bottom-nav-grid');
   const buttons = [
-    { id: 'nav-item-dashboard', perm: 'tab_dashboard' },
-    { id: 'nav-item-inspect', perm: 'tab_inspect' },
-    { id: 'nav-item-repair', perm: 'tab_repair' },
-    { id: 'nav-item-maintenance', perm: 'tab_maintenance' },
-    { id: 'nav-item-repair-request', perm: 'tab_repair_request' },
-    { id: 'nav-item-dapur', perm: 'tab_dapur' },
-    { id: 'nav-item-security', perm: 'tab_security' },
-    { id: 'nav-item-sampah', perm: 'tab_sampah' },
+    { id: 'nav-item-dashboard', tab: 'dashboard', perm: 'tab_dashboard' },
+    { id: 'nav-item-inspect', tab: 'inspect', perm: 'tab_inspect' },
+    { id: 'nav-item-repair', tab: 'repair', perm: 'tab_repair' },
+    { id: 'nav-item-maintenance', tab: 'maintenance', perm: 'tab_maintenance' },
+    { id: 'nav-item-repair-request', tab: 'repair-request', perm: 'tab_repair_request' },
+    { id: 'nav-item-dapur', tab: 'dapur', perm: 'tab_dapur' },
+    { id: 'nav-item-security', tab: 'security', perm: 'tab_security' },
+    { id: 'nav-item-sampah', tab: 'sampah', perm: 'tab_sampah' },
     { id: null, tab: 'analytics', perm: 'tab_analytics' },
-    { id: 'nav-item-master', perm: 'tab_master' }
+    { id: 'nav-item-master', tab: 'master', perm: 'tab_master' }
   ];
+
+  // Kembalikan semua tombol nav ke #bottom-nav-grid terlebih dahulu agar idempoten
+  const btnByTab = {};
+  const allNavBtns = Array.from(document.querySelectorAll('#bottom-nav-grid .nav-btn'));
+  if (navGrid) {
+    navGrid.querySelectorAll('.mgr-acc-group, .mgr-side-header').forEach(el => {
+      el.querySelectorAll('.nav-btn').forEach(b => navGrid.appendChild(b));
+      el.remove();
+    });
+  }
 
   let visibleCount = 0;
   buttons.forEach(cfg => {
     const el = cfg.id
       ? document.getElementById(cfg.id)
-      : Array.from(document.querySelectorAll('.nav-btn')).find(b => b.dataset.tab === cfg.tab);
+      : allNavBtns.find(b => b.dataset.tab === cfg.tab);
     if (!el) return;
+    if (navGrid && el.parentElement !== navGrid) navGrid.appendChild(el);
     const allowed = cfg.id === 'nav-item-sampah' ? (useWasteMenu && hasRolePermission(cfg.perm)) : hasRolePermission(cfg.perm);
     el.classList.toggle('hidden', !allowed);
-    if (allowed) visibleCount++;
+    if (allowed) {
+      visibleCount++;
+      btnByTab[cfg.tab] = el;
+    }
   });
+
+  const useMgrSide = isManagerRole();
+  document.documentElement.classList.toggle('manager-side-nav', useMgrSide);
+  const sideMenuBtn = document.getElementById('btn-mgr-side-menu');
+  if (sideMenuBtn) sideMenuBtn.classList.toggle('hidden', !useMgrSide);
 
   if (navGrid) {
     navGrid.classList.remove('grid-cols-1', 'grid-cols-2', 'grid-cols-3', 'grid-cols-4', 'grid-cols-5', 'grid-cols-6', 'grid-cols-7');
-    // Maksimal 4 kolom per baris agar nav tidak sesak di layar kecil; tombol sisanya turun ke baris berikutnya.
-    const cols = visibleCount <= 4 ? Math.max(1, visibleCount) : 4;
-    navGrid.classList.add(`grid-cols-${cols}`);
-    document.body.classList.toggle('nav-rows-2', visibleCount > 4);
+    if (useMgrSide) {
+      document.body.classList.remove('nav-rows-2');
+      const sideHdr = document.createElement('div');
+      sideHdr.className = 'mgr-side-header flex items-center justify-between px-2 pb-2 mb-1 border-b border-slate-200';
+      sideHdr.innerHTML = `
+        <span class="text-xs font-extrabold uppercase tracking-wider text-teal-700">Menu Manajemen</span>
+        <button type="button" onclick="closeManagerSideDrawer()" class="px-2 py-1 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-600 text-xs font-bold md:hidden">✕</button>
+      `;
+      navGrid.prepend(sideHdr);
+
+      const savedState = getMgrAccordionState();
+      const hasSaved = Object.keys(savedState).length > 0;
+      MGR_NAV_GROUPS.forEach(grp => {
+        const grpBtns = grp.tabs.map(t => btnByTab[t]).filter(Boolean);
+        if (!grpBtns.length) return;
+        const containsActive = grp.tabs.includes(activeTabName);
+        const isOpen = containsActive || (hasSaved ? savedState[grp.key] !== false : grp.key === 'utama');
+
+        const acc = document.createElement('div');
+        acc.className = 'mgr-acc-group' + (isOpen ? '' : ' collapsed');
+        acc.dataset.mgrGroup = grp.key;
+        acc.innerHTML = `
+          <button type="button" class="mgr-acc-header" onclick="toggleMgrAccordionGroup('${grp.key}')">
+            <span>${grp.label}</span>
+            <i data-lucide="chevron-down" class="mgr-acc-chevron w-4 h-4 transition-transform duration-150"></i>
+          </button>
+          <div class="mgr-acc-body"></div>
+        `;
+        const body = acc.querySelector('.mgr-acc-body');
+        grpBtns.forEach(b => body.appendChild(b));
+        navGrid.appendChild(acc);
+      });
+      if (window.lucide) lucide.createIcons();
+    } else {
+      closeManagerSideDrawer();
+      // Maksimal 4 kolom per baris agar nav tidak sesak di layar kecil; tombol sisanya turun ke baris berikutnya.
+      const cols = visibleCount <= 4 ? Math.max(1, visibleCount) : 4;
+      navGrid.classList.add(`grid-cols-${cols}`);
+      document.body.classList.toggle('nav-rows-2', visibleCount > 4);
+    }
   }
 
   const inviteBox = document.getElementById('invite-box-about');
@@ -4674,6 +4781,12 @@ async function switchTab(tabName, fromPopState = false, skipAutoPrefill = false,
     btn.classList.toggle('nav-btn-active', isActive);
     btn.classList.toggle('text-slate-500', !isActive);
   });
+  if (isManagerRole()) {
+    const activeBtn = Array.from(document.querySelectorAll('#bottom-nav-grid .nav-btn')).find(b => b.dataset.tab === tabName);
+    const activeGrp = activeBtn?.closest('.mgr-acc-group');
+    if (activeGrp) activeGrp.classList.remove('collapsed');
+    closeManagerSideDrawer();
+  }
 
   if (tabName === 'inspect') {
     syncOfficerInspectLanding(false);
@@ -4704,6 +4817,7 @@ async function switchTab(tabName, fromPopState = false, skipAutoPrefill = false,
     renderApprovalToggleCard();
     renderRolePermissionsCard();
     updateNotificationPermissionUI();
+    syncDisplaySettingsUI();
   }
 }
 
@@ -4811,7 +4925,7 @@ async function logout() {
   localStorage.removeItem('ck_session_role_sig');
   localStorage.removeItem('ck_last_tab');
   syncDeviceRoleToCache('');
-  document.documentElement.classList.remove('has-session');
+  document.documentElement.classList.remove('has-session', 'manager-side-nav', 'mgr-drawer-open');
   location.reload();
 }
 
@@ -4836,6 +4950,71 @@ async function applyPendingGoto() {
     }, 150);
   }
 }
+
+// ==================== PENGATURAN TAMPILAN (UKURAN TEKS, FONT & MODE DESKTOP) ====================
+let uiFontScale = (() => {
+  const v = parseFloat(localStorage.getItem('ck_ui_font_scale_v1') || '1');
+  return isNaN(v) ? 1 : Math.min(1.4, Math.max(0.8, v));
+})();
+let uiFontFamily = localStorage.getItem('ck_ui_font_family_v1') || "'Plus Jakarta Sans', sans-serif";
+let uiLayoutMode = localStorage.getItem('ck_ui_layout_mode_v1') || 'auto';
+
+function syncDesktopModeClass() {
+  let useDesktop = false;
+  if (uiLayoutMode === 'desktop') {
+    useDesktop = true;
+  } else if (uiLayoutMode === 'mobile') {
+    useDesktop = false;
+  } else {
+    const isLandscape = window.matchMedia && window.matchMedia('(orientation: landscape)').matches;
+    useDesktop = window.innerWidth >= 768 || (isLandscape && window.innerWidth >= 580);
+  }
+  document.documentElement.classList.toggle('desktop-mode', useDesktop);
+}
+
+function syncDisplaySettingsUI() {
+  const lbl = document.getElementById('ui-font-scale-label');
+  if (lbl) lbl.textContent = `${Math.round(uiFontScale * 100)}%`;
+  const fontSel = document.getElementById('ui-font-family-select');
+  if (fontSel) fontSel.value = uiFontFamily;
+  const layoutSel = document.getElementById('ui-layout-mode-select');
+  if (layoutSel) layoutSel.value = uiLayoutMode;
+}
+
+function applyDisplaySettings() {
+  document.documentElement.style.setProperty('--ck-font-scale', String(uiFontScale.toFixed(2)));
+  document.documentElement.style.setProperty('--ck-font-family', uiFontFamily);
+  syncDesktopModeClass();
+  syncDisplaySettingsUI();
+}
+
+function adjustUiFontScale(delta) {
+  uiFontScale = +Math.min(1.4, Math.max(0.8, uiFontScale + delta)).toFixed(2);
+  localStorage.setItem('ck_ui_font_scale_v1', String(uiFontScale));
+  applyDisplaySettings();
+}
+
+function resetUiFontScale() {
+  uiFontScale = 1;
+  localStorage.setItem('ck_ui_font_scale_v1', '1');
+  applyDisplaySettings();
+}
+
+function changeUiFontFamily(val) {
+  uiFontFamily = val || "'Plus Jakarta Sans', sans-serif";
+  localStorage.setItem('ck_ui_font_family_v1', uiFontFamily);
+  applyDisplaySettings();
+}
+
+function changeUiLayoutMode(val) {
+  uiLayoutMode = ['auto', 'desktop', 'mobile'].includes(val) ? val : 'auto';
+  localStorage.setItem('ck_ui_layout_mode_v1', uiLayoutMode);
+  applyDisplaySettings();
+}
+
+applyDisplaySettings();
+window.addEventListener('resize', syncDesktopModeClass);
+window.addEventListener('orientationchange', () => setTimeout(syncDesktopModeClass, 120));
 
 window.addEventListener('DOMContentLoaded', async () => {
   const params = new URLSearchParams(window.location.search);

@@ -44,7 +44,7 @@
   <script src="https://cdnjs.cloudflare.com/ajax/libs/html2pdf.js/0.10.1/html2pdf.bundle.min.js"></script>
 
   <style>
-    @import url('https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap');
+    @import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&family=Poppins:wght@400;500;600;700;800&family=Roboto:wght@400;500;700&display=swap');
     body { font-family: 'Plus Jakarta Sans', sans-serif; background-color: #f1f5f9; -webkit-tap-highlight-color: transparent; }
     .glass-card { background: rgba(255, 255, 255, 0.96); backdrop-filter: blur(12px); border: 1px solid rgba(226, 232, 240, 0.9); }
 
@@ -147,15 +147,167 @@
 
     /* ===== Navigasi bawah mobile yang ringkas (semua fungsi tetap ada) ===== */
     #bottom-nav-bar { padding-bottom: calc(0.32rem + env(safe-area-inset-bottom, 0px)); }
-    html { font-size: 17px; }
-    body { font-size: 15.5px; line-height: 1.55; }
-    input, select, textarea { font-size: 14.5px !important; }
-    .text-\[9px\], .text-\[9\.5px\] { font-size: 12.5px !important; line-height: 1.4 !important; }
-    .text-\[10px\], .text-\[10\.5px\] { font-size: 13px !important; line-height: 1.45 !important; }
-    .text-\[11px\] { font-size: 14px !important; line-height: 1.45 !important; }
-    .text-xs { font-size: 15px !important; line-height: 1.5 !important; }
-    .text-sm { font-size: 16.5px !important; line-height: 1.5 !important; }
-    .text-base { font-size: 18px !important; line-height: 1.45 !important; }
+    :root {
+      --ck-font-scale: 1;
+      --ck-font-family: 'Plus Jakarta Sans', sans-serif;
+    }
+    html { font-size: 16px; }
+    body {
+      font-family: var(--ck-font-family) !important;
+      font-size: calc(15px * var(--ck-font-scale));
+      line-height: 1.55;
+    }
+    input, select, textarea { font-size: calc(14px * var(--ck-font-scale)) !important; }
+    .text-\[9px\], .text-\[9\.5px\] { font-size: calc(11.5px * var(--ck-font-scale)) !important; line-height: 1.4 !important; }
+    .text-\[10px\], .text-\[10\.5px\] { font-size: calc(12px * var(--ck-font-scale)) !important; line-height: 1.45 !important; }
+    .text-\[11px\] { font-size: calc(13px * var(--ck-font-scale)) !important; line-height: 1.45 !important; }
+    .text-xs { font-size: calc(14px * var(--ck-font-scale)) !important; line-height: 1.5 !important; }
+    .text-sm { font-size: calc(15.5px * var(--ck-font-scale)) !important; line-height: 1.5 !important; }
+    .text-base { font-size: calc(17px * var(--ck-font-scale)) !important; line-height: 1.45 !important; }
+
+    /* ===== Mode Desktop (Komputer atau HP Rotasi Landscape) ===== */
+    html.desktop-mode body {
+      padding-bottom: 1.5rem !important;
+    }
+    html.desktop-mode #main-app {
+      max-width: none !important;
+      margin-left: 236px !important;
+      margin-right: 0 !important;
+      width: auto !important;
+    }
+    html.manager-side-nav.desktop-mode #main-app {
+      margin-left: 248px !important;
+    }
+    html.desktop-mode #main-app > header,
+    html.desktop-mode #main-app > main {
+      max-width: 1320px;
+      margin-left: auto;
+      margin-right: auto;
+    }
+    html.desktop-mode #bottom-nav-bar {
+      top: 0 !important;
+      bottom: 0 !important;
+      left: 0 !important;
+      right: auto !important;
+      width: 236px !important;
+      border-top: 0 !important;
+      border-right: 1px solid #cbd5e1 !important;
+      padding: 1rem 0.75rem !important;
+      overflow-y: auto;
+    }
+    html.desktop-mode #bottom-nav-grid {
+      display: flex !important;
+      flex-direction: column !important;
+      gap: 6px !important;
+      max-width: none !important;
+    }
+    html.desktop-mode #bottom-nav-grid .nav-btn {
+      flex-direction: row !important;
+      justify-content: flex-start !important;
+      align-items: center !important;
+      gap: 10px !important;
+      padding: 10px 12px !important;
+      text-align: left !important;
+      width: 100% !important;
+    }
+    html.desktop-mode #bottom-nav-grid .nav-btn span {
+      white-space: normal !important;
+      line-height: 1.25 !important;
+    }
+    html.desktop-mode #bottom-nav-grid .nav-btn i,
+    html.desktop-mode #bottom-nav-grid .nav-btn svg {
+      margin-bottom: 0 !important;
+      shrink: 0;
+    }
+    html.desktop-mode #dashboard-unit-grid {
+      grid-template-columns: repeat(auto-fill, minmax(290px, 1fr)) !important;
+    }
+
+    /* ===== Navigasi Samping Akordion Khusus Manajemen (Ukuran Standar) ===== */
+    html.manager-side-nav body {
+      padding-bottom: 1.5rem !important;
+    }
+    html.manager-side-nav #bottom-nav-bar {
+      top: 0 !important;
+      bottom: 0 !important;
+      left: 0 !important;
+      right: auto !important;
+      width: 248px !important;
+      border-top: 0 !important;
+      border-right: 1px solid #cbd5e1 !important;
+      padding: 0.9rem 0.75rem !important;
+      overflow-y: auto;
+      z-index: 45 !important;
+      transition: transform 0.22s ease;
+    }
+    html.manager-side-nav:not(.desktop-mode) #bottom-nav-bar {
+      transform: translateX(-105%);
+      box-shadow: 0 20px 40px rgba(15, 23, 42, 0.22);
+    }
+    html.manager-side-nav:not(.desktop-mode).mgr-drawer-open #bottom-nav-bar {
+      transform: translateX(0);
+    }
+    html.manager-side-nav #bottom-nav-grid {
+      display: flex !important;
+      flex-direction: column !important;
+      gap: 6px !important;
+      max-width: none !important;
+    }
+    html.manager-side-nav #bottom-nav-grid .nav-btn {
+      flex-direction: row !important;
+      justify-content: flex-start !important;
+      align-items: center !important;
+      gap: 10px !important;
+      padding: 9px 11px !important;
+      text-align: left !important;
+      width: 100% !important;
+      border-radius: 0.75rem !important;
+    }
+    html.manager-side-nav #bottom-nav-grid .nav-btn span {
+      font-size: 13px !important;
+      font-weight: 700 !important;
+      white-space: normal !important;
+      line-height: 1.25 !important;
+    }
+    html.manager-side-nav #bottom-nav-grid .nav-btn i,
+    html.manager-side-nav #bottom-nav-grid .nav-btn svg {
+      width: 17px !important;
+      height: 17px !important;
+      margin-bottom: 0 !important;
+      flex-shrink: 0;
+    }
+    .mgr-acc-group {
+      border: 1px solid #e2e8f0;
+      border-radius: 0.9rem;
+      background: #f8fafc;
+      overflow: hidden;
+    }
+    .mgr-acc-header {
+      width: 100%;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 8px 11px;
+      font-size: 11.5px;
+      font-weight: 800;
+      text-transform: uppercase;
+      letter-spacing: 0.03em;
+      color: #475569;
+      background: #f1f5f9;
+      cursor: pointer;
+    }
+    .mgr-acc-body {
+      padding: 5px;
+      display: flex;
+      flex-direction: column;
+      gap: 3px;
+    }
+    .mgr-acc-group.collapsed .mgr-acc-body {
+      display: none;
+    }
+    .mgr-acc-group.collapsed .mgr-acc-chevron {
+      transform: rotate(-90deg);
+    }
 
     /* ===== Tabel Rapi & Seragam di Semua Halaman ===== */
     .overflow-x-auto {
@@ -173,14 +325,14 @@
     }
     .overflow-x-auto > table th {
       padding: 10px 12px !important;
-      font-size: 13.5px !important;
+      font-size: calc(12.5px * var(--ck-font-scale)) !important;
       font-weight: 800 !important;
       color: #334155 !important;
       white-space: nowrap !important;
     }
     .overflow-x-auto > table td {
-      padding: 11px 13px !important;
-      font-size: 13.5px !important;
+      padding: 10px 12px !important;
+      font-size: calc(12.5px * var(--ck-font-scale)) !important;
       vertical-align: middle !important;
       border-bottom: 1px solid #e2e8f0 !important;
     }
@@ -198,7 +350,7 @@
     }
 
     #bottom-nav-grid .nav-btn { padding: 0.45rem 0.2rem; border-radius: 0.85rem; gap: 2px; }
-    #bottom-nav-grid .nav-btn span { font-size: 12px !important; font-weight: 800 !important; letter-spacing: -0.01em; line-height: 1.2 !important; white-space: nowrap; }
+    #bottom-nav-grid .nav-btn span { font-size: calc(11.5px * var(--ck-font-scale)) !important; font-weight: 800 !important; letter-spacing: -0.01em; line-height: 1.2 !important; white-space: nowrap; }
     #bottom-nav-grid .nav-btn i, #bottom-nav-grid .nav-btn svg { width: 19px !important; height: 19px !important; margin-bottom: 2px; }
     body.nav-rows-2 { padding-bottom: 7.6rem !important; }
     @media (min-width: 640px) { body.nav-rows-2 { padding-bottom: 6.2rem !important; } }
@@ -435,6 +587,9 @@
     <header class="sticky top-0 z-30 bg-white/95 backdrop-blur-md border-b border-slate-200/80 px-3.5 py-2.5">
       <div class="flex items-center justify-between gap-2">
         <div class="flex items-center gap-2.5 min-w-0">
+          <button type="button" id="btn-mgr-side-menu" onclick="toggleManagerSideDrawer()" title="Buka Menu Navigasi" class="hidden p-2 rounded-xl bg-teal-50 hover:bg-teal-100 text-teal-700 border border-teal-200 shrink-0">
+            <i data-lucide="menu" class="w-5 h-5"></i>
+          </button>
           <div class="w-9 h-9 rounded-xl bg-gradient-to-br from-teal-600 to-emerald-600 text-white flex items-center justify-center shrink-0 shadow-sm">
             <i data-lucide="hospital" class="w-5 h-5"></i>
           </div>
@@ -1101,6 +1256,53 @@
           <!-- PENGATURAN HAK AKSES TIAP ROLE (MANAJEMEN) -->
           <div id="role-permissions-config-card"></div>
 
+          <!-- PENGATURAN UKURAN TEKS, JENIS TEKS & MODE TAMPILAN -->
+          <div id="display-settings-card" class="glass-card rounded-3xl p-4 sm:p-5 shadow-sm space-y-3 border border-teal-200">
+            <div class="flex items-center gap-2.5">
+              <div class="w-8 h-8 rounded-xl bg-teal-50 text-teal-700 flex items-center justify-center shrink-0"><i data-lucide="type" class="w-4 h-4"></i></div>
+              <div>
+                <span class="text-[9.5px] font-extrabold uppercase tracking-wider text-teal-600">Tampilan &amp; Kenyamanan Baca</span>
+                <h3 class="text-sm font-extrabold text-slate-900 leading-tight">Ukuran Teks, Jenis Font &amp; Mode Layar</h3>
+              </div>
+            </div>
+
+            <div class="rounded-2xl bg-slate-50 border border-slate-200 p-3 space-y-3">
+              <div>
+                <div class="flex items-center justify-between gap-2 mb-1.5">
+                  <span class="text-xs font-extrabold text-slate-800">Ukuran Teks Aplikasi</span>
+                  <span id="ui-font-scale-label" class="text-[11px] font-extrabold px-2.5 py-0.5 rounded-full bg-teal-100 text-teal-800">100%</span>
+                </div>
+                <div class="grid grid-cols-3 gap-2">
+                  <button type="button" onclick="adjustUiFontScale(-0.05)" class="py-2 px-3 rounded-xl bg-white hover:bg-slate-100 border border-slate-300 text-xs font-extrabold text-slate-800 shadow-xs">A− Perkecil</button>
+                  <button type="button" onclick="resetUiFontScale()" class="py-2 px-3 rounded-xl bg-white hover:bg-slate-100 border border-slate-200 text-xs font-bold text-slate-600">Reset (100%)</button>
+                  <button type="button" onclick="adjustUiFontScale(0.05)" class="py-2 px-3 rounded-xl bg-teal-600 hover:bg-teal-700 text-white text-xs font-extrabold shadow-xs">A+ Perbesar</button>
+                </div>
+              </div>
+
+              <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                <div>
+                  <label class="block text-[11px] font-extrabold text-slate-700 mb-1">Jenis Teks (Font)</label>
+                  <select id="ui-font-family-select" onchange="changeUiFontFamily(this.value)" class="w-full px-3 py-2 rounded-xl bg-white border border-slate-300 text-xs font-bold text-slate-800">
+                    <option value="'Plus Jakarta Sans', sans-serif">Plus Jakarta Sans (Standar)</option>
+                    <option value="'Inter', sans-serif">Inter (Bersih &amp; Rapi)</option>
+                    <option value="'Roboto', sans-serif">Roboto (Tegas &amp; Jelas)</option>
+                    <option value="'Poppins', sans-serif">Poppins (Bulat &amp; Ramah)</option>
+                    <option value="Arial, Helvetica, sans-serif">Arial / Sistem (Ringan)</option>
+                  </select>
+                </div>
+                <div>
+                  <label class="block text-[11px] font-extrabold text-slate-700 mb-1">Mode Tampilan Layar</label>
+                  <select id="ui-layout-mode-select" onchange="changeUiLayoutMode(this.value)" class="w-full px-3 py-2 rounded-xl bg-white border border-slate-300 text-xs font-bold text-slate-800">
+                    <option value="auto">Otomatis (Desktop / Rotasi HP)</option>
+                    <option value="desktop">Selalu Mode Desktop (Sidebar)</option>
+                    <option value="mobile">Selalu Mode HP (Navigasi Bawah)</option>
+                  </select>
+                </div>
+              </div>
+              <p class="text-[10.5px] text-slate-500 font-semibold">Pengaturan tersimpan otomatis di perangkat ini. Mode Otomatis langsung berubah ke tampilan Desktop saat dibuka di komputer atau saat HP diputar mendatar (landscape).</p>
+            </div>
+          </div>
+
           <!-- STATUS NOTIFIKASI PERANGKAT -->
           <div class="glass-card rounded-3xl p-4 sm:p-5 shadow-sm space-y-2.5 border border-slate-200">
             <div class="flex items-center gap-2.5">
@@ -1343,6 +1545,7 @@
     </main>
 
     <!-- ==================== BOTTOM NAVIGATION (RINGKAS) ==================== -->
+    <div id="mgr-side-backdrop" onclick="closeManagerSideDrawer()" class="hidden fixed inset-0 z-40 bg-slate-900/40 backdrop-blur-[1px]"></div>
     <nav id="bottom-nav-bar" class="fixed bottom-0 left-0 right-0 z-30 bg-white/95 backdrop-blur-md border-t border-slate-200 px-1.5 pt-1 shadow-lg">
       <div id="bottom-nav-grid" class="max-w-2xl mx-auto grid grid-cols-5 gap-1">
         <button type="button" id="nav-item-dashboard" data-tab="dashboard" onclick="switchTab('dashboard')" class="nav-btn flex flex-col items-center justify-center py-1.5 px-0.5 rounded-xl text-slate-500">
@@ -1638,7 +1841,7 @@
           <div>
             <span class="text-[9.5px] font-extrabold uppercase tracking-wider text-teal-600">RS Khusus Bedah SS Medika</span>
             <h3 class="text-sm sm:text-base font-extrabold text-slate-900">Tentang Aplikasi Cek Kesiapan Kamar</h3>
-            <p class="text-[10.5px] text-slate-500">Versi Sistem 10.4 • Enterprise Hospital Operations</p>
+            <p class="text-[10.5px] text-slate-500">Versi Sistem 10.6 • Enterprise Hospital Operations</p>
           </div>
         </div>
         <button type="button" onclick="closeActiveModal('modal-about')" class="p-1.5 rounded-lg bg-slate-100 text-slate-500"><i data-lucide="x" class="w-4 h-4"></i></button>
@@ -1724,6 +1927,6 @@
     </div>
   </div>
 
-  <script src="app.js?v=10.4"></script>
+  <script src="app.js?v=10.6"></script>
 </body>
 </html>
