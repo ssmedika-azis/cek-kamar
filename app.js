@@ -4,7 +4,7 @@
 // Pengaturan Hak Akses Role, Sakelar Approval Ganda, & 5 Lapisan Keamanan
 // ============================================================================
 
-const APP_VERSION = '10.11';
+const APP_VERSION = '10.12';
 const SUPABASE_URL = 'https://ymxpxrrjxnujygabrhsg.supabase.co';
 const SUPABASE_ANON_KEY = 'sb_publishable_AXcmTZqRh9W-Qs0yoEcUdQ_bxLpar50';
 const AUTH_EMAIL_DOMAIN = '@ssmedika.local';
@@ -1592,6 +1592,14 @@ function openNurseActionModal(unitId, unitName, actionKey) {
               <input type="text" id="nurse-siapkan-dapur-note" maxlength="180" placeholder="Opsional: Diet lunak, tanpa gula, alergi..." class="w-full px-2.5 py-1.5 rounded-lg bg-white border border-amber-200 text-[11px] text-slate-800" />
             </div>
           </div>
+          <div>
+            <label class="block text-[9.5px] font-bold text-amber-900 mb-0.5">Jatah Makan Keluarga / Penunggu Pasien</label>
+            <select id="nurse-siapkan-dapur-family" class="w-full px-2.5 py-1.5 rounded-lg bg-white border border-amber-200 text-[11px] font-bold text-slate-800">
+              <option value="">-- Pilih Status Jatah Penunggu (Opsional) --</option>
+              <option value="dapat">Ya — Keluarga / Penunggu Dapat Jatah Makan</option>
+              <option value="tidak">Tidak — Hanya Pasien (Tanpa Jatah Penunggu)</option>
+            </select>
+          </div>
         </div>
         <label class="mt-2.5 flex items-start gap-2 rounded-xl bg-emerald-50 border border-emerald-200 p-2.5 cursor-pointer">
           <input type="checkbox" id="nurse-siapkan-send-wa" checked class="mt-0.5 accent-emerald-600 w-4 h-4 shrink-0" />
@@ -1632,10 +1640,11 @@ async function submitNurseModalAction() {
   }
   const dapurTimeVal = sanitizeTimeInput(document.getElementById('nurse-siapkan-dapur-time')?.value || '');
   const dapurNoteVal = sanitizeInput(document.getElementById('nurse-siapkan-dapur-note')?.value || '', 180);
+  const dapurFamilyVal = sanitizeInput(document.getElementById('nurse-siapkan-dapur-family')?.value || '', 20);
   const sendWaVal = Boolean(document.getElementById('nurse-siapkan-send-wa')?.checked);
 
   closeActiveModal('modal-nurse-action');
-  await sendNurseRoomAction(unitId, unitName, actionKey, descVal, techCat, true, combinedTechItems, { dapurTime: dapurTimeVal, dapurNote: dapurNoteVal, sendWa: sendWaVal });
+  await sendNurseRoomAction(unitId, unitName, actionKey, descVal, techCat, true, combinedTechItems, { dapurTime: dapurTimeVal, dapurNote: dapurNoteVal, dapurFamily: dapurFamilyVal, sendWa: sendWaVal });
 }
 
 async function sendNurseRoomAction(unitId, unitName, actionKey, extraDesc = '', techCategory = '', skipConfirm = false, teknisiItemsStr = '', dapurOpt = null) {
@@ -1936,10 +1945,14 @@ async function sendNurseRoomAction(unitId, unitName, actionKey, extraDesc = '', 
     floor: loc.floorClean
   });
 
-  if (isSiapkan && dapurOpt && (dapurOpt.dapurTime || dapurOpt.dapurNote)) {
+  if (isSiapkan && dapurOpt && (dapurOpt.dapurTime || dapurOpt.dapurNote || dapurOpt.dapurFamily)) {
     const jamDapur = dapurOpt.dapurTime || jamReq;
     const catDapur = dapurOpt.dapurNote || 'Persiapan pasien baru masuk';
-    const dapurSpoken = `Perhatian bagian dapur, informasi pasien masuk untuk ${loc.spokenLocation} pukul ${jamDapur.replace(':', ' lewat ')}. ${catDapur}`;
+    const famLabel = dapurOpt.dapurFamily === 'dapat'
+      ? 'Keluarga/Penunggu: Dapat Jatah Makan'
+      : (dapurOpt.dapurFamily === 'tidak' ? 'Keluarga/Penunggu: Tidak Dapat Jatah Makan' : '');
+    const famTag = dapurOpt.dapurFamily ? `\n[JATAH_KELUARGA: ${dapurOpt.dapurFamily}]` : '';
+    const dapurSpoken = `Perhatian bagian dapur, informasi pasien masuk untuk ${loc.spokenLocation} pukul ${jamDapur.replace(':', ' lewat ')}. ${catDapur}${famLabel ? '. ' + famLabel : ''}`;
     const { data: dIns } = await db.from('room_inspections').insert([{
       unit_id: unitId,
       unit_name: unitName,
@@ -1949,14 +1962,17 @@ async function sendNurseRoomAction(unitId, unitName, actionKey, extraDesc = '', 
       readiness_score: 100,
       final_status: 'siap',
       duration_seconds: 0,
-      checklist_data: [{ item: `Jam Pasien Masuk: ${jamDapur} WIB`, checked: true }],
+      checklist_data: [
+        { item: `Jam Pasien Masuk: ${jamDapur} WIB`, checked: true },
+        ...(famLabel ? [{ item: famLabel, checked: true }] : [])
+      ],
       notes: composeNotesWithMetadata(
         nurseName,
         `Info Dapur oleh ${nurseName} (Pasien Masuk ${jamDapur})`,
         catDapur,
         `${DAPUR_INFO_TAG}
 [REQ_TYPE: dapur]
-[JAM_MASUK: ${jamDapur}]
+[JAM_MASUK: ${jamDapur}]${famTag}
 ${catDapur}`
       ),
       photo_room_url: null,
@@ -1965,7 +1981,7 @@ ${catDapur}`
     if (dIns?.[0]) markEventAsSpoken(getReportEventKey(dIns[0]));
     await dispatchWebPushToRoles(['dapur'], {
       title: `Info Pasien Masuk (Dapur): ${unitName}`,
-      body: `Masuk pukul ${jamDapur} WIB • ${catDapur}`,
+      body: `Masuk pukul ${jamDapur} WIB • ${catDapur}${famLabel ? ' • ' + famLabel : ''}`,
       spokenText: dapurSpoken,
       unit_name: unitName,
       floor: loc.floorClean
@@ -1999,7 +2015,7 @@ function autoSendSiapkanWa(unitName, unitId, extraNote = '', techItems = '', dap
       role: 'dapur',
       title: 'Bagian Dapur',
       badge: 'bg-amber-100 text-amber-800',
-      msg: `Halo Dapur, ada persiapan pasien masuk di *${unitName}*.${dapurOpt?.dapurTime ? ` Jam: ${dapurOpt.dapurTime} WIB.` : ''}${dapurOpt?.dapurNote ? ` Catatan/Diet: ${dapurOpt.dapurNote}.` : ''}\nBuka menu dapur (wajib login): ${buildSafeFormLink('dapur', unitId)}`
+      msg: `Halo Dapur, ada persiapan pasien masuk di *${unitName}*.${dapurOpt?.dapurTime ? ` Jam: ${dapurOpt.dapurTime} WIB.` : ''}${dapurOpt?.dapurNote ? ` Catatan/Diet: ${dapurOpt.dapurNote}.` : ''}${dapurOpt?.dapurFamily === 'dapat' ? ' Jatah Penunggu: Dapat Jatah Makan.' : (dapurOpt?.dapurFamily === 'tidak' ? ' Jatah Penunggu: Tidak Dapat Jatah Makan.' : '')}\nBuka menu dapur (wajib login): ${buildSafeFormLink('dapur', unitId)}`
     }
   ];
 
@@ -2096,7 +2112,7 @@ function openSiapkanWaDispatchModal(unitName, unitId, extraNote = '', techItems 
       title: 'Bagian Dapur',
       badge: 'bg-amber-100 text-amber-800',
       tab: 'dapur',
-      msg: `Halo Dapur, ada persiapan pasien masuk di *${unitName}*.${dapurOpt?.dapurTime ? ` Jam: ${dapurOpt.dapurTime} WIB.` : ''}${dapurOpt?.dapurNote ? ` Catatan/Diet: ${dapurOpt.dapurNote}.` : ''}\nBuka menu dapur (wajib login): ${buildSafeFormLink('dapur', unitId)}`
+      msg: `Halo Dapur, ada persiapan pasien masuk di *${unitName}*.${dapurOpt?.dapurTime ? ` Jam: ${dapurOpt.dapurTime} WIB.` : ''}${dapurOpt?.dapurNote ? ` Catatan/Diet: ${dapurOpt.dapurNote}.` : ''}${dapurOpt?.dapurFamily === 'dapat' ? ' Jatah Penunggu: Dapat Jatah Makan.' : (dapurOpt?.dapurFamily === 'tidak' ? ' Jatah Penunggu: Tidak Dapat Jatah Makan.' : '')}\nBuka menu dapur (wajib login): ${buildSafeFormLink('dapur', unitId)}`
     }
   ];
 
@@ -2204,6 +2220,8 @@ function openDapurInfoModal(unitId, unitName) {
   const mm = String(now.getMinutes()).padStart(2, '0');
   document.getElementById('dapur-modal-arrival-time').value = `${hh}:${mm}`;
   document.getElementById('dapur-modal-diet-note').value = '';
+  const famSel = document.getElementById('dapur-modal-family-meal');
+  if (famSel) famSel.value = '';
 
   openModalWithHistory('modal-dapur-info');
   lucide.createIcons();
@@ -2215,6 +2233,11 @@ async function submitNurseDapurInfo() {
   const unitName = document.getElementById('dapur-modal-unit-name').value;
   const arrivalTime = sanitizeTimeInput(document.getElementById('dapur-modal-arrival-time').value);
   const dietNote = sanitizeInput(document.getElementById('dapur-modal-diet-note').value, 160);
+  const familyMeal = sanitizeInput(document.getElementById('dapur-modal-family-meal')?.value || '', 20);
+  const famLabel = familyMeal === 'dapat'
+    ? 'Keluarga/Penunggu: Dapat Jatah Makan'
+    : (familyMeal === 'tidak' ? 'Keluarga/Penunggu: Tidak Dapat Jatah Makan' : '');
+  const famTag = familyMeal ? `\n[JATAH_KELUARGA: ${familyMeal}]` : '';
 
   if (!arrivalTime) {
     alert('Mohon tentukan jam pasien mulai masuk kamar dengan format waktu yang valid.');
@@ -2223,7 +2246,7 @@ async function submitNurseDapurInfo() {
 
   const nurseName = currentUser?.full_name || 'Perawat';
   const loc = getUnitFloorAndRoomText(unitName, unitId);
-  const spokenText = `Perhatian bagian dapur, informasi pasien masuk untuk ${loc.spokenLocation} pukul ${arrivalTime.replace(':', ' lewat ')}.${dietNote ? ` Catatan gizi: ${dietNote}.` : ''}`;
+  const spokenText = `Perhatian bagian dapur, informasi pasien masuk untuk ${loc.spokenLocation} pukul ${arrivalTime.replace(':', ' lewat ')}.${dietNote ? ` Catatan gizi: ${dietNote}.` : ''}${famLabel ? ` ${famLabel}.` : ''}`;
 
   const payload = {
     unit_id: unitId,
@@ -2236,13 +2259,14 @@ async function submitNurseDapurInfo() {
     duration_seconds: 0,
     checklist_data: [
       { item: `Jam Pasien Masuk: ${arrivalTime} WIB`, checked: true },
-      ...(dietNote ? [{ item: `Catatan Diet: ${dietNote}`, checked: true }] : [])
+      ...(dietNote ? [{ item: `Catatan Diet: ${dietNote}`, checked: true }] : []),
+      ...(famLabel ? [{ item: famLabel, checked: true }] : [])
     ],
     notes: composeNotesWithMetadata(
       'Unit Dapur',
       `Jadwal Pasien Masuk Pukul ${arrivalTime} WIB`,
       dietNote || 'Diet Standar',
-      `${DAPUR_INFO_TAG}\n[REQ_TYPE: dapur]\n[JAM_MASUK: ${arrivalTime}]\n${dietNote}`
+      `${DAPUR_INFO_TAG}\n[REQ_TYPE: dapur]\n[JAM_MASUK: ${arrivalTime}]${famTag}\n${dietNote}`
     ),
     photo_room_url: null,
     photo_toilet_url: null
@@ -2391,6 +2415,8 @@ function renderDapurDashboard() {
     const jamMatch = dapurInfo ? String(dapurInfo.notes || '').match(/\[JAM_MASUK:\s*([^\]]+)\]/i) : null;
     const jamMasuk = jamMatch ? jamMatch[1] : (eff === 'siap' ? 'Sudah Terisi' : 'Menunggu Konfirmasi');
     const dietMeta = dapurInfo ? parseNotesMetadata(dapurInfo.notes) : null;
+    const famMatch = dapurInfo ? String(dapurInfo.notes || '').match(/\[JATAH_KELUARGA:\s*([^\]]+)\]/i) : null;
+    const famStatus = famMatch ? famMatch[1].trim().toLowerCase() : '';
     const safeUnit = escapeHtml(u.unit_name || '');
     const safeId = escapeHtml(u.id);
     const nowTime = `${String(new Date().getHours()).padStart(2, '0')}:${String(new Date().getMinutes()).padStart(2, '0')}`;
@@ -2407,6 +2433,11 @@ function renderDapurDashboard() {
               🕒 Jam Pasien Mulai Masuk: <span class="px-2 py-0.5 rounded-lg bg-amber-100 text-amber-950 font-extrabold">${escapeHtml(jamMasuk)}</span>
             </p>
             ${dietMeta?.feedbackDetail ? `<p class="text-[11px] text-slate-600 mt-1">Catatan Gizi: <strong>${escapeHtml(dietMeta.feedbackDetail)}</strong></p>` : ''}
+            ${famStatus === 'dapat'
+              ? '<p class="mt-1"><span class="inline-block text-[10.5px] font-extrabold px-2.5 py-0.5 rounded-full bg-emerald-100 text-emerald-800 border border-emerald-200">🍽️ Keluarga / Penunggu: DAPAT JATAH MAKAN</span></p>'
+              : (famStatus === 'tidak'
+                ? '<p class="mt-1"><span class="inline-block text-[10.5px] font-extrabold px-2.5 py-0.5 rounded-full bg-slate-100 text-slate-700 border border-slate-200">🚫 Keluarga / Penunggu: TIDAK DAPAT JATAH MAKAN</span></p>'
+                : '')}
           </div>
           <span class="shrink-0 text-[9.5px] font-extrabold px-2.5 py-1 rounded-full ${eff === 'siap' ? 'bg-emerald-100 text-emerald-800' : 'bg-sky-100 text-sky-800'}">
             ${eff === 'siap' ? 'TERISI PASIEN' : 'JADWAL MASUK'}
