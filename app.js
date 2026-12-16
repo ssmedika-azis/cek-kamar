@@ -1593,11 +1593,11 @@ function openNurseActionModal(unitId, unitName, actionKey) {
             </div>
           </div>
           <div>
-            <label class="block text-[9.5px] font-bold text-amber-900 mb-0.5">Jatah Makan Keluarga / Penunggu Pasien</label>
+            <label class="block text-[9.5px] font-bold text-amber-900 mb-0.5">Keterangan Makan Penunggu Pasien</label>
             <select id="nurse-siapkan-dapur-family" class="w-full px-2.5 py-1.5 rounded-lg bg-white border border-amber-200 text-[11px] font-bold text-slate-800">
-              <option value="">-- Pilih Status Jatah Penunggu (Opsional) --</option>
-              <option value="dapat">Ya — Keluarga / Penunggu Dapat Jatah Makan</option>
-              <option value="tidak">Tidak — Hanya Pasien (Tanpa Jatah Penunggu)</option>
+              <option value="">-- Pilih Keterangan Makan Penunggu (Opsional) --</option>
+              <option value="dapat">Disediakan Makan untuk Penunggu</option>
+              <option value="tidak">Makan untuk Pasien Saja</option>
             </select>
           </div>
         </div>
@@ -1949,8 +1949,8 @@ async function sendNurseRoomAction(unitId, unitName, actionKey, extraDesc = '', 
     const jamDapur = dapurOpt.dapurTime || jamReq;
     const catDapur = dapurOpt.dapurNote || 'Persiapan pasien baru masuk';
     const famLabel = dapurOpt.dapurFamily === 'dapat'
-      ? 'Keluarga/Penunggu: Dapat Jatah Makan'
-      : (dapurOpt.dapurFamily === 'tidak' ? 'Keluarga/Penunggu: Tidak Dapat Jatah Makan' : '');
+      ? 'Makan Penunggu: Disediakan Makan untuk Penunggu'
+      : (dapurOpt.dapurFamily === 'tidak' ? 'Makan Penunggu: Makan untuk Pasien Saja' : '');
     const famTag = dapurOpt.dapurFamily ? `\n[JATAH_KELUARGA: ${dapurOpt.dapurFamily}]` : '';
     const dapurSpoken = `Perhatian bagian dapur, informasi pasien masuk untuk ${loc.spokenLocation} pukul ${jamDapur.replace(':', ' lewat ')}. ${catDapur}${famLabel ? '. ' + famLabel : ''}`;
     const { data: dIns } = await db.from('room_inspections').insert([{
@@ -2015,7 +2015,7 @@ function autoSendSiapkanWa(unitName, unitId, extraNote = '', techItems = '', dap
       role: 'dapur',
       title: 'Bagian Dapur',
       badge: 'bg-amber-100 text-amber-800',
-      msg: `Halo Dapur, ada persiapan pasien masuk di *${unitName}*.${dapurOpt?.dapurTime ? ` Jam: ${dapurOpt.dapurTime} WIB.` : ''}${dapurOpt?.dapurNote ? ` Catatan/Diet: ${dapurOpt.dapurNote}.` : ''}${dapurOpt?.dapurFamily === 'dapat' ? ' Jatah Penunggu: Dapat Jatah Makan.' : (dapurOpt?.dapurFamily === 'tidak' ? ' Jatah Penunggu: Tidak Dapat Jatah Makan.' : '')}\nBuka menu dapur (wajib login): ${buildSafeFormLink('dapur', unitId)}`
+      msg: `Halo Dapur, ada persiapan pasien masuk di *${unitName}*.${dapurOpt?.dapurTime ? ` Jam: ${dapurOpt.dapurTime} WIB.` : ''}${dapurOpt?.dapurNote ? ` Catatan/Diet: ${dapurOpt.dapurNote}.` : ''}${dapurOpt?.dapurFamily === 'dapat' ? ' Keterangan Makan Penunggu: Disediakan Makan untuk Penunggu.' : (dapurOpt?.dapurFamily === 'tidak' ? ' Keterangan Makan Penunggu: Makan untuk Pasien Saja.' : '')}\nBuka menu dapur (wajib login): ${buildSafeFormLink('dapur', unitId)}`
     }
   ];
 
@@ -2112,7 +2112,7 @@ function openSiapkanWaDispatchModal(unitName, unitId, extraNote = '', techItems 
       title: 'Bagian Dapur',
       badge: 'bg-amber-100 text-amber-800',
       tab: 'dapur',
-      msg: `Halo Dapur, ada persiapan pasien masuk di *${unitName}*.${dapurOpt?.dapurTime ? ` Jam: ${dapurOpt.dapurTime} WIB.` : ''}${dapurOpt?.dapurNote ? ` Catatan/Diet: ${dapurOpt.dapurNote}.` : ''}${dapurOpt?.dapurFamily === 'dapat' ? ' Jatah Penunggu: Dapat Jatah Makan.' : (dapurOpt?.dapurFamily === 'tidak' ? ' Jatah Penunggu: Tidak Dapat Jatah Makan.' : '')}\nBuka menu dapur (wajib login): ${buildSafeFormLink('dapur', unitId)}`
+      msg: `Halo Dapur, ada persiapan pasien masuk di *${unitName}*.${dapurOpt?.dapurTime ? ` Jam: ${dapurOpt.dapurTime} WIB.` : ''}${dapurOpt?.dapurNote ? ` Catatan/Diet: ${dapurOpt.dapurNote}.` : ''}${dapurOpt?.dapurFamily === 'dapat' ? ' Keterangan Makan Penunggu: Disediakan Makan untuk Penunggu.' : (dapurOpt?.dapurFamily === 'tidak' ? ' Keterangan Makan Penunggu: Makan untuk Pasien Saja.' : '')}\nBuka menu dapur (wajib login): ${buildSafeFormLink('dapur', unitId)}`
     }
   ];
 
@@ -2235,8 +2235,8 @@ async function submitNurseDapurInfo() {
   const dietNote = sanitizeInput(document.getElementById('dapur-modal-diet-note').value, 160);
   const familyMeal = sanitizeInput(document.getElementById('dapur-modal-family-meal')?.value || '', 20);
   const famLabel = familyMeal === 'dapat'
-    ? 'Keluarga/Penunggu: Dapat Jatah Makan'
-    : (familyMeal === 'tidak' ? 'Keluarga/Penunggu: Tidak Dapat Jatah Makan' : '');
+    ? 'Makan Penunggu: Disediakan Makan untuk Penunggu'
+    : (familyMeal === 'tidak' ? 'Makan Penunggu: Makan untuk Pasien Saja' : '');
   const famTag = familyMeal ? `\n[JATAH_KELUARGA: ${familyMeal}]` : '';
 
   if (!arrivalTime) {
@@ -2434,9 +2434,9 @@ function renderDapurDashboard() {
             </p>
             ${dietMeta?.feedbackDetail ? `<p class="text-[11px] text-slate-600 mt-1">Catatan Gizi: <strong>${escapeHtml(dietMeta.feedbackDetail)}</strong></p>` : ''}
             ${famStatus === 'dapat'
-              ? '<p class="mt-1"><span class="inline-block text-[10.5px] font-extrabold px-2.5 py-0.5 rounded-full bg-emerald-100 text-emerald-800 border border-emerald-200">🍽️ Keluarga / Penunggu: DAPAT JATAH MAKAN</span></p>'
+              ? '<p class="mt-1"><span class="inline-block text-[10.5px] font-extrabold px-2.5 py-0.5 rounded-full bg-emerald-100 text-emerald-800 border border-emerald-200">🍽️ Disediakan Makan untuk Penunggu</span></p>'
               : (famStatus === 'tidak'
-                ? '<p class="mt-1"><span class="inline-block text-[10.5px] font-extrabold px-2.5 py-0.5 rounded-full bg-slate-100 text-slate-700 border border-slate-200">🚫 Keluarga / Penunggu: TIDAK DAPAT JATAH MAKAN</span></p>'
+                ? '<p class="mt-1"><span class="inline-block text-[10.5px] font-extrabold px-2.5 py-0.5 rounded-full bg-slate-100 text-slate-700 border border-slate-200">🍽️ Makan untuk Pasien Saja</span></p>'
                 : '')}
           </div>
           <span class="shrink-0 text-[9.5px] font-extrabold px-2.5 py-1 rounded-full ${eff === 'siap' ? 'bg-emerald-100 text-emerald-800' : 'bg-sky-100 text-sky-800'}">
