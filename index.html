@@ -25,12 +25,30 @@
           window.location.replace(window.location.href.replace(/^http:/i, 'https:'));
           return;
         }
+        var root = document.documentElement;
         var params = new URLSearchParams(window.location.search);
         if (params.get('l') || params.get('laporan')) {
-          document.documentElement.classList.add('public-mode');
-        } else if (localStorage.getItem('ck_user') && localStorage.getItem('ck_session_token')) {
-          document.documentElement.classList.add('has-session');
+          root.classList.add('public-mode');
+        } else {
+          var rawUser = localStorage.getItem('ck_user');
+          if (rawUser && localStorage.getItem('ck_session_token')) {
+            root.classList.add('has-session');
+            try {
+              var u = JSON.parse(rawUser);
+              if (u && u.role === 'manajemen') root.classList.add('manager-side-nav');
+            } catch (err) {}
+          }
         }
+        var fScale = parseFloat(localStorage.getItem('ck_ui_font_scale_v1') || '1');
+        if (!isNaN(fScale)) root.style.setProperty('--ck-font-scale', Math.min(1.4, Math.max(0.8, fScale)).toFixed(2));
+        var fFam = localStorage.getItem('ck_ui_font_family_v1');
+        if (fFam) root.style.setProperty('--ck-font-family', fFam);
+        var lMode = localStorage.getItem('ck_ui_layout_mode_v1') || 'auto';
+        var isLand = window.matchMedia && window.matchMedia('(orientation: landscape)').matches;
+        if (lMode === 'desktop' || (lMode === 'auto' && (window.innerWidth >= 768 || (isLand && window.innerWidth >= 580)))) {
+          root.classList.add('desktop-mode');
+        }
+        setTimeout(function () { root.classList.add('ck-ready'); }, 800);
       } catch (e) {}
     })();
   </script>
@@ -45,6 +63,9 @@
 
   <style>
     @import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&family=Poppins:wght@400;500;600;700;800&family=Roboto:wght@400;500;700&display=swap');
+    .hidden { display: none; }
+    html:not(.ck-ready) body { opacity: 0; }
+    html.ck-ready body { opacity: 1; transition: opacity 0.14s ease-out; }
     body { font-family: 'Plus Jakarta Sans', sans-serif; background-color: #f1f5f9; -webkit-tap-highlight-color: transparent; }
     .glass-card { background: rgba(255, 255, 255, 0.96); backdrop-filter: blur(12px); border: 1px solid rgba(226, 232, 240, 0.9); }
 

@@ -5174,6 +5174,7 @@ window.addEventListener('resize', syncDesktopModeClass);
 window.addEventListener('orientationchange', () => setTimeout(syncDesktopModeClass, 120));
 
 window.addEventListener('DOMContentLoaded', async () => {
+  requestAnimationFrame(() => document.documentElement.classList.add('ck-ready'));
   const params = new URLSearchParams(window.location.search);
   const gotoTab = params.get('goto');
   const gotoUnit = params.get('unit') || '';
