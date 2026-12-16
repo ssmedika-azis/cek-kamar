@@ -4,7 +4,7 @@
 // Pengaturan Hak Akses Role, Sakelar Approval Ganda, & 5 Lapisan Keamanan
 // ============================================================================
 
-const APP_VERSION = '10.8';
+const APP_VERSION = '10.9';
 const SUPABASE_URL = 'https://ymxpxrrjxnujygabrhsg.supabase.co';
 const SUPABASE_ANON_KEY = 'sb_publishable_AXcmTZqRh9W-Qs0yoEcUdQ_bxLpar50';
 const AUTH_EMAIL_DOMAIN = '@ssmedika.local';
