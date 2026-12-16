@@ -2384,16 +2384,22 @@ function renderDapurDashboard() {
   const navBadge = document.getElementById('dapur-nav-badge');
   if (!listEl) return;
 
-  // Tampilkan kamar terisi, kamar jadwal masuk, DAN kamar pasien pulang yang alat makannya belum dibereskan
+  // Tampilkan semua kamar aktif (terisi, proses disiapkan, menunggu approval, jadwal masuk) + pasien pulang yang alat makannya belum dibereskan
   const activeDapurRooms = unitsData.filter(u => {
     const eff = getEffectiveUnitStatus(u);
     const hasDapurSchedule = Boolean(getLatestDapurInfoForUnit(u.id, u.unit_name));
     const hasPendingPulang = Boolean(getLatestCheckoutForDapur(u.id, u.unit_name));
-    return eff === 'siap' || eff === 'proses_disiapkan' || hasDapurSchedule || hasPendingPulang;
+    return (eff !== 'kosong' && eff !== 'maintenance') || hasDapurSchedule || hasPendingPulang;
   });
 
-  const terisiCount = activeDapurRooms.filter(u => getEffectiveUnitStatus(u) === 'siap').length;
-  const masukCount = activeDapurRooms.filter(u => Boolean(getLatestDapurInfoForUnit(u.id, u.unit_name))).length;
+  const terisiCount = activeDapurRooms.filter(u => {
+    const eff = getEffectiveUnitStatus(u);
+    return eff === 'siap' && !getLatestCheckoutForDapur(u.id, u.unit_name);
+  }).length;
+  const masukCount = activeDapurRooms.filter(u => {
+    const eff = getEffectiveUnitStatus(u);
+    return Boolean(getLatestDapurInfoForUnit(u.id, u.unit_name)) || eff === 'proses_disiapkan';
+  }).length;
   const pulangCount = activeDapurRooms.filter(u => Boolean(getLatestCheckoutForDapur(u.id, u.unit_name))).length;
   const todayYmd = getLocalYmdFromDate(new Date());
   const disajikanCount = inspectionsData.filter(r => isDapurMealRecord(r) && r.created_at && getLocalYmd(r.created_at) === todayYmd).length;
@@ -2461,35 +2467,37 @@ function renderDapurDashboard() {
           </div>
         ` : ''}
 
-        <!-- Pencatatan / Jadwal Jam Penyajian Makanan -->
-        <div class="rounded-2xl bg-amber-50/70 border border-amber-200 p-3 space-y-2">
-          <label class="block text-[10.5px] font-extrabold text-amber-950">Jadwal / Pencatatan Jam Penyajian Makanan</label>
-          <div class="grid grid-cols-12 gap-1.5">
-            <select id="dapur-meal-session-${safeId}" class="col-span-5 px-2.5 py-2 rounded-xl bg-white border border-amber-200 text-[11px] font-bold text-slate-800">
-              <option value="Makan Pagi">Makan Pagi</option>
-              <option value="Snack Pagi">Snack Pagi</option>
-              <option value="Makan Siang" selected>Makan Siang</option>
-              <option value="Snack Sore">Snack Sore</option>
-              <option value="Makan Malam">Makan Malam</option>
-            </select>
-            <input type="time" id="dapur-meal-time-${safeId}" value="${nowTime}" class="col-span-3 px-2 py-2 rounded-xl bg-white border border-amber-200 text-[11px] font-extrabold text-slate-900" />
-            <button type="button" onclick="recordDapurMealServed('${safeId}', '${safeUnit}')" class="col-span-4 py-2 px-2 bg-amber-600 hover:bg-amber-700 text-white rounded-xl text-[10.5px] font-extrabold shadow-sm">
-              ✅ Disajikan
-            </button>
-          </div>
-
-          ${mealsToday.length > 0 ? `
-            <div class="pt-1.5 border-t border-amber-200/70 space-y-1">
-              <span class="text-[9.5px] font-extrabold text-emerald-800 uppercase block">Riwayat Penyajian Hari Ini:</span>
-              ${mealsToday.map(m => `
-                <div class="flex items-center justify-between text-[10.5px] bg-white px-2.5 py-1 rounded-lg border border-emerald-200">
-                  <span class="font-bold text-slate-800">${escapeHtml(m.shift.replace('Penyajian Dapur • ', ''))}</span>
-                  <span class="text-emerald-700 font-extrabold">Oleh ${escapeHtml(m.inspector_name)}</span>
-                </div>
-              `).join('')}
+        <!-- Pencatatan / Jadwal Jam Penyajian Makanan (Tetap tampil selama pasien belum pulang) -->
+        ${!pulangInfo ? `
+          <div class="rounded-2xl bg-amber-50/70 border border-amber-200 p-3 space-y-2">
+            <label class="block text-[10.5px] font-extrabold text-amber-950">Jadwal / Pencatatan Jam Penyajian Makanan</label>
+            <div class="grid grid-cols-12 gap-1.5">
+              <select id="dapur-meal-session-${safeId}" class="col-span-5 px-2.5 py-2 rounded-xl bg-white border border-amber-200 text-[11px] font-bold text-slate-800">
+                <option value="Makan Pagi">Makan Pagi</option>
+                <option value="Snack Pagi">Snack Pagi</option>
+                <option value="Makan Siang" selected>Makan Siang</option>
+                <option value="Snack Sore">Snack Sore</option>
+                <option value="Makan Malam">Makan Malam</option>
+              </select>
+              <input type="time" id="dapur-meal-time-${safeId}" value="${nowTime}" class="col-span-3 px-2 py-2 rounded-xl bg-white border border-amber-200 text-[11px] font-extrabold text-slate-900" />
+              <button type="button" onclick="recordDapurMealServed('${safeId}', '${safeUnit}')" class="col-span-4 py-2 px-2 bg-amber-600 hover:bg-amber-700 text-white rounded-xl text-[10.5px] font-extrabold shadow-sm">
+                ✅ Disajikan
+              </button>
             </div>
-          ` : ''}
-        </div>
+
+            ${mealsToday.length > 0 ? `
+              <div class="pt-1.5 border-t border-amber-200/70 space-y-1">
+                <span class="text-[9.5px] font-extrabold text-emerald-800 uppercase block">Riwayat Penyajian Hari Ini:</span>
+                ${mealsToday.map(m => `
+                  <div class="flex items-center justify-between text-[10.5px] bg-white px-2.5 py-1 rounded-lg border border-emerald-200">
+                    <span class="font-bold text-slate-800">${escapeHtml(m.shift.replace('Penyajian Dapur • ', ''))}</span>
+                    <span class="text-emerald-700 font-extrabold">Oleh ${escapeHtml(m.inspector_name)}</span>
+                  </div>
+                `).join('')}
+              </div>
+            ` : ''}
+          </div>
+        ` : ''}
       </div>
     `;
   }).join('');
@@ -2664,10 +2672,11 @@ function applyOfficerFormPopupStyle(asPopup) {
       });
       document.body.appendChild(overlay);
     }
+    const wasClosed = overlay.classList.contains('hidden') || formCard.parentElement !== overlay;
     if (formCard.parentElement !== overlay) overlay.appendChild(formCard);
-    formCard.classList.add('w-full', 'max-w-lg', 'max-h-[90vh]', 'overflow-y-auto', 'shadow-2xl');
+    formCard.classList.add('w-full', 'max-w-lg', 'max-h-[90dvh]', 'overflow-y-auto', 'overscroll-contain', 'shadow-2xl');
     overlay.classList.remove('hidden');
-    formCard.scrollTop = 0;
+    if (wasClosed) formCard.scrollTop = 0;
   } else {
     if (overlay) overlay.classList.add('hidden');
     if (formCard.parentElement !== tabInspect) tabInspect.appendChild(formCard);
@@ -2754,7 +2763,7 @@ function applyRepairFormMode(mode, isCekKamar = false) {
     if (notesEl) notesEl.placeholder = 'Jelaskan kerusakan atau kendala fasilitas yang perlu diperbaiki...';
   } else {
     if (taskSection && formCard && formCard.parentElement !== taskSection) {
-      const listWrap = taskSection.querySelector('.space-y-2\.5');
+      const listWrap = document.getElementById('teknisi-task-list-wrap');
       if (listWrap) taskSection.insertBefore(formCard, listWrap);
       else taskSection.appendChild(formCard);
     }
@@ -3608,6 +3617,10 @@ function renderInspectChecklistOnly() {
   const container = document.getElementById('checklist-container');
   if (!container) return;
 
+  const checkedNames = new Set(
+    Array.from(container.querySelectorAll('.inspect-chk:checked')).map(c => c.dataset.name)
+  );
+
   const cleanItems = itemsData.filter(i => !isSystemMetaCategory(i.category));
   const filtered = cleanItems.filter(i => parseItemCategoryMeta(i.category).processType === activeCleaningMode);
 
@@ -3618,9 +3631,10 @@ function renderInspectChecklistOnly() {
 
   container.innerHTML = filtered.map(it => {
     const meta = parseItemCategoryMeta(it.category);
+    const isChecked = checkedNames.has(it.item_name);
     return `
       <label class="flex items-start gap-2.5 p-3 rounded-2xl bg-slate-50 border border-slate-200 cursor-pointer hover:border-teal-300 transition">
-        <input type="checkbox" onchange="updateScore()" data-name="${escapeHtml(it.item_name)}" data-critical="${it.is_critical ? 'true' : 'false'}" class="inspect-chk mt-0.5 w-4 h-4 accent-teal-600 shrink-0" />
+        <input type="checkbox" ${isChecked ? 'checked' : ''} onchange="updateScore()" data-name="${escapeHtml(it.item_name)}" data-critical="${it.is_critical ? 'true' : 'false'}" class="inspect-chk mt-0.5 w-4 h-4 accent-teal-600 shrink-0" />
         <div class="min-w-0 flex-1">
           <p class="text-xs font-bold text-slate-800 leading-snug">${escapeHtml(it.item_name)}</p>
           <span class="text-[9.5px] font-extrabold px-2 py-0.5 rounded bg-white border border-slate-200 text-slate-500 inline-block mt-1">${escapeHtml(meta.areaLabel)}</span>
@@ -3999,7 +4013,7 @@ function ensureRepairNavigationAndSection() {
       </div>
 
       <!-- DAFTAR TUGAS TEKNISI -->
-      <div class="space-y-2.5">
+      <div id="teknisi-task-list-wrap" class="space-y-2.5">
         <div class="flex items-center justify-between px-1">
           <h3 class="text-xs font-extrabold text-slate-800 uppercase tracking-wide">Daftar Tugas Teknisi</h3>
           <button type="button" onclick="loadAllData()" class="px-2.5 py-1 rounded-xl bg-slate-200/80 text-[10.5px] font-extrabold text-slate-700">Refresh</button>
@@ -4292,7 +4306,11 @@ function openRepairReportInForm(reportId) {
 
   renderTeknisiChecklist(rep);
   lucide.createIcons();
-  window.scrollTo({ top: 0, behavior: 'smooth' });
+  setTimeout(() => {
+    const fc = document.getElementById('repair-form-card');
+    if (fc) fc.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    else window.scrollTo({ top: 0, behavior: 'smooth' });
+  }, 60);
 }
 
 async function acknowledgeRepairTask(reportId) {
