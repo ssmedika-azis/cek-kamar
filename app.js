@@ -4,7 +4,7 @@
 // Pengaturan Hak Akses Role, Sakelar Approval Ganda, & 5 Lapisan Keamanan
 // ============================================================================
 
-const APP_VERSION = '10.7';
+const APP_VERSION = '10.8';
 const SUPABASE_URL = 'https://ymxpxrrjxnujygabrhsg.supabase.co';
 const SUPABASE_ANON_KEY = 'sb_publishable_AXcmTZqRh9W-Qs0yoEcUdQ_bxLpar50';
 const AUTH_EMAIL_DOMAIN = '@ssmedika.local';
@@ -4608,17 +4608,13 @@ function saveMgrAccordionState(state) {
 
 function syncManagerNavPlacement() {
   const navBar = document.getElementById('bottom-nav-bar');
-  const slideSlot = document.getElementById('mgr-slidedown-slot');
   const homeAnchor = document.getElementById('bottom-nav-home-anchor');
-  if (!navBar || !slideSlot || !homeAnchor || !homeAnchor.parentElement) return;
+  if (!navBar || !homeAnchor || !homeAnchor.parentElement) return;
+  if (navBar.parentElement !== homeAnchor.parentElement) {
+    homeAnchor.parentElement.insertBefore(navBar, homeAnchor.nextSibling);
+  }
   const root = document.documentElement;
-  const isMgrSlideDown = root.classList.contains('manager-side-nav') && !root.classList.contains('desktop-mode');
-  if (isMgrSlideDown) {
-    if (navBar.parentElement !== slideSlot) slideSlot.appendChild(navBar);
-  } else {
-    if (navBar.parentElement !== homeAnchor.parentElement) {
-      homeAnchor.parentElement.insertBefore(navBar, homeAnchor.nextSibling);
-    }
+  if (!root.classList.contains('manager-side-nav') || root.classList.contains('desktop-mode')) {
     root.classList.remove('mgr-drawer-open');
   }
 }

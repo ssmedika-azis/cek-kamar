@@ -175,8 +175,14 @@
       margin-right: 0 !important;
       width: auto !important;
     }
-    html.manager-side-nav.desktop-mode #main-app {
-      margin-left: 212px !important;
+    html.manager-side-nav #main-app {
+      transition: margin-left 0.22s ease;
+    }
+    html.manager-side-nav.desktop-mode #main-app,
+    html.manager-side-nav:not(.desktop-mode).mgr-drawer-open #main-app {
+      margin-left: 172px !important;
+      max-width: none !important;
+      width: auto !important;
     }
     html.desktop-mode #main-app > header,
     html.desktop-mode #main-app > main {
@@ -223,95 +229,69 @@
       grid-template-columns: repeat(auto-fill, minmax(290px, 1fr)) !important;
     }
 
-    /* ===== Navigasi Akordion Khusus Manajemen: Slide-Down (Mobile) & Sidebar Ramping (Desktop) ===== */
+    /* ===== Navigasi Samping Ramping & Akordion Slide-Down Khusus Manajemen ===== */
     html.manager-side-nav body {
       padding-bottom: 1.5rem !important;
     }
-    html.manager-side-nav.desktop-mode #bottom-nav-bar {
+    html.manager-side-nav #bottom-nav-bar {
+      position: fixed !important;
       top: 0 !important;
       bottom: 0 !important;
       left: 0 !important;
       right: auto !important;
-      width: 212px !important;
+      width: 172px !important;
       border-top: 0 !important;
       border-right: 1px solid #cbd5e1 !important;
-      padding: 0.85rem 0.65rem !important;
-      overflow-y: auto;
+      background: #ffffff !important;
+      padding: 0.7rem 0.45rem !important;
+      overflow-y: auto !important;
       z-index: 40 !important;
-    }
-    html.manager-side-nav.desktop-mode #bottom-nav-grid {
-      display: flex !important;
-      flex-direction: column !important;
-      gap: 6px !important;
-      max-width: none !important;
+      box-shadow: 2px 0 12px rgba(15, 23, 42, 0.05) !important;
+      transition: transform 0.22s ease;
     }
     html.manager-side-nav:not(.desktop-mode) #bottom-nav-bar {
-      position: static !important;
-      top: auto !important;
-      bottom: auto !important;
-      left: auto !important;
-      right: auto !important;
-      width: 100% !important;
-      border-top: 0 !important;
-      border-right: 0 !important;
-      border-bottom: 0 solid #cbd5e1 !important;
-      background: #f8fafc !important;
-      box-shadow: 0 8px 20px rgba(15, 23, 42, 0.06) !important;
-      max-height: 0 !important;
-      padding: 0 0.75rem !important;
-      opacity: 0;
-      overflow: hidden !important;
-      z-index: 25 !important;
-      transition: max-height 0.28s ease, opacity 0.2s ease, padding 0.22s ease;
+      transform: translateX(-105%);
     }
     html.manager-side-nav:not(.desktop-mode).mgr-drawer-open #bottom-nav-bar {
-      max-height: 68vh !important;
-      padding: 0.65rem 0.75rem 0.75rem !important;
-      opacity: 1;
-      overflow-y: auto !important;
-      border-bottom-width: 1px !important;
+      transform: translateX(0);
     }
-    html.manager-side-nav:not(.desktop-mode) #bottom-nav-grid {
-      display: grid !important;
-      grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
-      gap: 6px !important;
+    html.manager-side-nav #bottom-nav-grid {
+      display: flex !important;
+      flex-direction: column !important;
+      gap: 5px !important;
       max-width: none !important;
-      align-items: start;
     }
-    html.manager-side-nav:not(.desktop-mode) .mgr-side-header {
-      grid-column: 1 / -1;
+    html.manager-side-nav #bottom-nav-grid .nav-btn {
+      flex-direction: row !important;
+      justify-content: flex-start !important;
+      align-items: center !important;
+      gap: 7px !important;
+      padding: 7px 8px !important;
+      text-align: left !important;
+      width: 100% !important;
+      border-radius: 0.65rem !important;
+    }
+    html.manager-side-nav #bottom-nav-grid .nav-btn span {
+      font-size: 12px !important;
+      font-weight: 700 !important;
+      white-space: normal !important;
+      line-height: 1.2 !important;
+    }
+    html.manager-side-nav #bottom-nav-grid .nav-btn i,
+    html.manager-side-nav #bottom-nav-grid .nav-btn svg {
+      width: 15px !important;
+      height: 15px !important;
+      margin-bottom: 0 !important;
+      flex-shrink: 0;
     }
     html.manager-side-nav.mgr-drawer-open #btn-mgr-side-menu {
       background: #0f766e !important;
       color: #ffffff !important;
       border-color: #0f766e !important;
     }
-    html.manager-side-nav #bottom-nav-grid .nav-btn {
-      flex-direction: row !important;
-      justify-content: flex-start !important;
-      align-items: center !important;
-      gap: 10px !important;
-      padding: 9px 11px !important;
-      text-align: left !important;
-      width: 100% !important;
-      border-radius: 0.75rem !important;
-    }
-    html.manager-side-nav #bottom-nav-grid .nav-btn span {
-      font-size: 13px !important;
-      font-weight: 700 !important;
-      white-space: normal !important;
-      line-height: 1.25 !important;
-    }
-    html.manager-side-nav #bottom-nav-grid .nav-btn i,
-    html.manager-side-nav #bottom-nav-grid .nav-btn svg {
-      width: 17px !important;
-      height: 17px !important;
-      margin-bottom: 0 !important;
-      flex-shrink: 0;
-    }
     .mgr-acc-group {
       border: 1px solid #e2e8f0;
-      border-radius: 0.9rem;
+      border-radius: 0.75rem;
       background: #f8fafc;
       overflow: hidden;
     }
@@ -320,23 +300,34 @@
       display: flex;
       align-items: center;
       justify-content: space-between;
-      padding: 8px 11px;
-      font-size: 11.5px;
+      gap: 4px;
+      padding: 7px 8px;
+      font-size: 10.5px;
       font-weight: 800;
       text-transform: uppercase;
-      letter-spacing: 0.03em;
-      color: #475569;
+      letter-spacing: 0.02em;
+      color: #334155;
       background: #f1f5f9;
       cursor: pointer;
+      text-align: left;
+      line-height: 1.2;
     }
     .mgr-acc-body {
-      padding: 5px;
+      padding: 4px;
       display: flex;
       flex-direction: column;
-      gap: 3px;
+      gap: 2px;
+      max-height: 260px;
+      opacity: 1;
+      overflow: hidden;
+      transition: max-height 0.24s ease, opacity 0.18s ease, padding 0.2s ease;
     }
     .mgr-acc-group.collapsed .mgr-acc-body {
-      display: none;
+      max-height: 0;
+      opacity: 0;
+      padding-top: 0;
+      padding-bottom: 0;
+      pointer-events: none;
     }
     .mgr-acc-group.collapsed .mgr-acc-chevron {
       transform: rotate(-90deg);
@@ -1882,7 +1873,7 @@
           <div>
             <span class="text-[9.5px] font-extrabold uppercase tracking-wider text-teal-600">RS Khusus Bedah SS Medika</span>
             <h3 class="text-sm sm:text-base font-extrabold text-slate-900">Tentang Aplikasi Cek Kesiapan Kamar</h3>
-            <p class="text-[10.5px] text-slate-500">Versi Sistem 10.7 • Enterprise Hospital Operations</p>
+            <p class="text-[10.5px] text-slate-500">Versi Sistem 10.8 • Enterprise Hospital Operations</p>
           </div>
         </div>
         <button type="button" onclick="closeActiveModal('modal-about')" class="p-1.5 rounded-lg bg-slate-100 text-slate-500"><i data-lucide="x" class="w-4 h-4"></i></button>
@@ -1968,6 +1959,6 @@
     </div>
   </div>
 
-  <script src="app.js?v=10.7"></script>
+  <script src="app.js?v=10.8"></script>
 </body>
 </html>
