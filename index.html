@@ -639,8 +639,9 @@
           <button type="button" onclick="forceRefreshApp()" title="Segarkan Aplikasi" class="p-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-600 transition">
             <i data-lucide="refresh-cw" class="w-4 h-4"></i>
           </button>
-          <button type="button" onclick="logout()" title="Keluar" class="p-2 rounded-xl bg-rose-50 hover:bg-rose-100 text-rose-600 transition">
+          <button type="button" id="btn-logout-header" onclick="logout()" title="Keluar Akun" class="px-2.5 py-2 rounded-xl bg-gradient-to-r from-rose-600 to-red-500 hover:from-rose-700 hover:to-red-600 text-white shadow-md shadow-rose-500/35 ring-1 ring-rose-400/50 active:scale-95 transition flex items-center gap-1">
             <i data-lucide="log-out" class="w-4 h-4"></i>
+            <span class="hidden sm:inline text-[11px] font-extrabold">Keluar</span>
           </button>
         </div>
       </div>
@@ -1873,7 +1874,7 @@
           <div>
             <span class="text-[9.5px] font-extrabold uppercase tracking-wider text-teal-600">RS Khusus Bedah SS Medika</span>
             <h3 class="text-sm sm:text-base font-extrabold text-slate-900">Tentang Aplikasi Cek Kesiapan Kamar</h3>
-            <p class="text-[10.5px] text-slate-500">Versi Sistem 10.10 • Enterprise Hospital Operations</p>
+            <p class="text-[10.5px] text-slate-500">Versi Sistem 10.11 • Enterprise Hospital Operations</p>
           </div>
         </div>
         <button type="button" onclick="closeActiveModal('modal-about')" class="p-1.5 rounded-lg bg-slate-100 text-slate-500"><i data-lucide="x" class="w-4 h-4"></i></button>
@@ -1959,6 +1960,6 @@
     </div>
   </div>
 
-  <script src="app.js?v=10.10"></script>
+  <script src="app.js?v=10.11"></script>
 </body>
 </html>

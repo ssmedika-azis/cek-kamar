@@ -4,7 +4,7 @@
 // Pengaturan Hak Akses Role, Sakelar Approval Ganda, & 5 Lapisan Keamanan
 // ============================================================================
 
-const APP_VERSION = '10.10';
+const APP_VERSION = '10.11';
 const SUPABASE_URL = 'https://ymxpxrrjxnujygabrhsg.supabase.co';
 const SUPABASE_ANON_KEY = 'sb_publishable_AXcmTZqRh9W-Qs0yoEcUdQ_bxLpar50';
 const AUTH_EMAIL_DOMAIN = '@ssmedika.local';
@@ -4995,6 +4995,7 @@ async function enterApp() {
   }
   document.getElementById('login-screen')?.classList.add('hidden');
   document.getElementById('main-app')?.classList.remove('hidden');
+  document.getElementById('bottom-nav-bar')?.classList.remove('hidden');
   document.getElementById('user-greeting').textContent = 'Halo, ' + currentUser.full_name;
 
   const badge = document.getElementById('user-role-badge');
@@ -5014,19 +5015,43 @@ async function enterApp() {
   updateNotificationPermissionUI();
 }
 
-async function logout() {
+function logout() {
+  // Sembunyikan aplikasi & navigasi seketika agar tidak ada delay maupun kedipan navigasi
+  const mainApp = document.getElementById('main-app');
+  const navBar = document.getElementById('bottom-nav-bar');
+  const loginScreen = document.getElementById('login-screen');
+  if (mainApp) mainApp.classList.add('hidden');
+  if (navBar) navBar.classList.add('hidden');
+  if (loginScreen) loginScreen.classList.remove('hidden');
+
   try {
-    await logAuditEvent('Logout', '-', 'Pengguna keluar dari sesi shift');
-    await db.auth.signOut();
+    localStorage.removeItem('ck_user');
+    localStorage.removeItem('ck_session_token');
+    localStorage.removeItem('ck_session_exp');
+    localStorage.removeItem('ck_session_role_sig');
+    localStorage.removeItem('ck_last_tab');
+    Object.keys(localStorage).forEach(k => {
+      if (k.startsWith('sb-') && k.endsWith('-auth-token')) localStorage.removeItem(k);
+    });
   } catch (e) {}
-  localStorage.removeItem('ck_user');
-  localStorage.removeItem('ck_session_token');
-  localStorage.removeItem('ck_session_exp');
-  localStorage.removeItem('ck_session_role_sig');
-  localStorage.removeItem('ck_last_tab');
   syncDeviceRoleToCache('');
   document.documentElement.classList.remove('has-session', 'manager-side-nav', 'mgr-drawer-open');
-  location.reload();
+
+  // Audit & signOut berjalan di latar belakang tanpa menahan UI
+  try {
+    Promise.resolve(logAuditEvent('Logout', '-', 'Pengguna keluar dari sesi shift')).catch(() => {});
+    Promise.resolve(db.auth.signOut({ scope: 'local' })).catch(() => {});
+  } catch (e) {}
+
+  currentUser = null;
+  if (typeof timerInterval !== 'undefined' && timerInterval) {
+    clearInterval(timerInterval);
+    timerInterval = null;
+  }
+  const passEl = document.getElementById('login-password');
+  if (passEl) passEl.value = '';
+  const errBox = document.getElementById('login-error');
+  if (errBox) errBox.classList.add('hidden');
 }
 
 async function applyPendingGoto() {
