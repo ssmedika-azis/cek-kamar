@@ -147,9 +147,59 @@
 
     /* ===== Navigasi bawah mobile yang ringkas (semua fungsi tetap ada) ===== */
     #bottom-nav-bar { padding-bottom: calc(0.32rem + env(safe-area-inset-bottom, 0px)); }
-    #bottom-nav-grid .nav-btn { padding: 0.42rem 0.2rem; border-radius: 0.85rem; gap: 1px; }
-    #bottom-nav-grid .nav-btn span { font-size: 9px; letter-spacing: -0.01em; line-height: 1.15; }
-    #bottom-nav-grid .nav-btn i, #bottom-nav-grid .nav-btn svg { width: 15px; height: 15px; margin-bottom: 1px; }
+    html { font-size: 17px; }
+    body { font-size: 15.5px; line-height: 1.55; }
+    input, select, textarea { font-size: 14.5px !important; }
+    .text-\[9px\], .text-\[9\.5px\] { font-size: 12.5px !important; line-height: 1.4 !important; }
+    .text-\[10px\], .text-\[10\.5px\] { font-size: 13px !important; line-height: 1.45 !important; }
+    .text-\[11px\] { font-size: 14px !important; line-height: 1.45 !important; }
+    .text-xs { font-size: 15px !important; line-height: 1.5 !important; }
+    .text-sm { font-size: 16.5px !important; line-height: 1.5 !important; }
+    .text-base { font-size: 18px !important; line-height: 1.45 !important; }
+
+    /* ===== Tabel Rapi & Seragam di Semua Halaman ===== */
+    .overflow-x-auto {
+      -webkit-overflow-scrolling: touch;
+      border-radius: 1rem;
+    }
+    .overflow-x-auto > table {
+      width: 100%;
+      min-width: 640px;
+      border-collapse: collapse;
+    }
+    .overflow-x-auto > table thead tr {
+      background-color: #f1f5f9 !important;
+      border-bottom: 1.5px solid #cbd5e1 !important;
+    }
+    .overflow-x-auto > table th {
+      padding: 10px 12px !important;
+      font-size: 13.5px !important;
+      font-weight: 800 !important;
+      color: #334155 !important;
+      white-space: nowrap !important;
+    }
+    .overflow-x-auto > table td {
+      padding: 11px 13px !important;
+      font-size: 13.5px !important;
+      vertical-align: middle !important;
+      border-bottom: 1px solid #e2e8f0 !important;
+    }
+    .overflow-x-auto > table td span[class*="rounded-full"],
+    .overflow-x-auto > table td span[class*="rounded-md"],
+    .overflow-x-auto > table td span[class*="rounded "] {
+      white-space: nowrap !important;
+      display: inline-block !important;
+    }
+    .overflow-x-auto > table td[colspan] {
+      text-align: center !important;
+      padding: 18px 12px !important;
+      color: #64748b !important;
+      font-weight: 600 !important;
+    }
+
+    #bottom-nav-grid .nav-btn { padding: 0.45rem 0.2rem; border-radius: 0.85rem; gap: 2px; }
+    #bottom-nav-grid .nav-btn span { font-size: 12px !important; font-weight: 800 !important; letter-spacing: -0.01em; line-height: 1.2 !important; white-space: nowrap; }
+    #bottom-nav-grid .nav-btn i, #bottom-nav-grid .nav-btn svg { width: 19px !important; height: 19px !important; margin-bottom: 2px; }
     body.nav-rows-2 { padding-bottom: 7.6rem !important; }
     @media (min-width: 640px) { body.nav-rows-2 { padding-bottom: 6.2rem !important; } }
 
@@ -1588,7 +1638,7 @@
           <div>
             <span class="text-[9.5px] font-extrabold uppercase tracking-wider text-teal-600">RS Khusus Bedah SS Medika</span>
             <h3 class="text-sm sm:text-base font-extrabold text-slate-900">Tentang Aplikasi Cek Kesiapan Kamar</h3>
-            <p class="text-[10.5px] text-slate-500">Versi Sistem 10.2 • Enterprise Hospital Operations</p>
+            <p class="text-[10.5px] text-slate-500">Versi Sistem 10.4 • Enterprise Hospital Operations</p>
           </div>
         </div>
         <button type="button" onclick="closeActiveModal('modal-about')" class="p-1.5 rounded-lg bg-slate-100 text-slate-500"><i data-lucide="x" class="w-4 h-4"></i></button>
@@ -1674,6 +1724,6 @@
     </div>
   </div>
 
-  <script src="app.js?v=10.2"></script>
+  <script src="app.js?v=10.4"></script>
 </body>
 </html>
