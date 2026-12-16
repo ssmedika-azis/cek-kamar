@@ -4,7 +4,7 @@
 // Pengaturan Hak Akses Role, Sakelar Approval Ganda, & 5 Lapisan Keamanan
 // ============================================================================
 
-const APP_VERSION = '10.6';
+const APP_VERSION = '10.7';
 const SUPABASE_URL = 'https://ymxpxrrjxnujygabrhsg.supabase.co';
 const SUPABASE_ANON_KEY = 'sb_publishable_AXcmTZqRh9W-Qs0yoEcUdQ_bxLpar50';
 const AUTH_EMAIL_DOMAIN = '@ssmedika.local';
@@ -4606,24 +4606,36 @@ function saveMgrAccordionState(state) {
   } catch (e) {}
 }
 
+function syncManagerNavPlacement() {
+  const navBar = document.getElementById('bottom-nav-bar');
+  const slideSlot = document.getElementById('mgr-slidedown-slot');
+  const homeAnchor = document.getElementById('bottom-nav-home-anchor');
+  if (!navBar || !slideSlot || !homeAnchor || !homeAnchor.parentElement) return;
+  const root = document.documentElement;
+  const isMgrSlideDown = root.classList.contains('manager-side-nav') && !root.classList.contains('desktop-mode');
+  if (isMgrSlideDown) {
+    if (navBar.parentElement !== slideSlot) slideSlot.appendChild(navBar);
+  } else {
+    if (navBar.parentElement !== homeAnchor.parentElement) {
+      homeAnchor.parentElement.insertBefore(navBar, homeAnchor.nextSibling);
+    }
+    root.classList.remove('mgr-drawer-open');
+  }
+}
+
 function toggleManagerSideDrawer(forceOpen) {
   const root = document.documentElement;
   if (!root.classList.contains('manager-side-nav') || root.classList.contains('desktop-mode')) {
     root.classList.remove('mgr-drawer-open');
-    const bd = document.getElementById('mgr-side-backdrop');
-    if (bd) bd.classList.add('hidden');
     return;
   }
+  syncManagerNavPlacement();
   const willOpen = typeof forceOpen === 'boolean' ? forceOpen : !root.classList.contains('mgr-drawer-open');
   root.classList.toggle('mgr-drawer-open', willOpen);
-  const bd = document.getElementById('mgr-side-backdrop');
-  if (bd) bd.classList.toggle('hidden', !willOpen);
 }
 
 function closeManagerSideDrawer() {
   document.documentElement.classList.remove('mgr-drawer-open');
-  const bd = document.getElementById('mgr-side-backdrop');
-  if (bd) bd.classList.add('hidden');
 }
 
 function toggleMgrAccordionGroup(groupKey) {
@@ -4725,6 +4737,7 @@ function configureNavigationByRole() {
     }
   }
 
+  syncManagerNavPlacement();
   const inviteBox = document.getElementById('invite-box-about');
   if (inviteBox) inviteBox.classList.toggle('hidden', !isManagerRole());
 }
@@ -4970,6 +4983,7 @@ function syncDesktopModeClass() {
     useDesktop = window.innerWidth >= 768 || (isLandscape && window.innerWidth >= 580);
   }
   document.documentElement.classList.toggle('desktop-mode', useDesktop);
+  if (typeof syncManagerNavPlacement === 'function') syncManagerNavPlacement();
 }
 
 function syncDisplaySettingsUI() {

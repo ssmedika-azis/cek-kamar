@@ -176,7 +176,7 @@
       width: auto !important;
     }
     html.manager-side-nav.desktop-mode #main-app {
-      margin-left: 248px !important;
+      margin-left: 212px !important;
     }
     html.desktop-mode #main-app > header,
     html.desktop-mode #main-app > main {
@@ -223,35 +223,68 @@
       grid-template-columns: repeat(auto-fill, minmax(290px, 1fr)) !important;
     }
 
-    /* ===== Navigasi Samping Akordion Khusus Manajemen (Ukuran Standar) ===== */
+    /* ===== Navigasi Akordion Khusus Manajemen: Slide-Down (Mobile) & Sidebar Ramping (Desktop) ===== */
     html.manager-side-nav body {
       padding-bottom: 1.5rem !important;
     }
-    html.manager-side-nav #bottom-nav-bar {
+    html.manager-side-nav.desktop-mode #bottom-nav-bar {
       top: 0 !important;
       bottom: 0 !important;
       left: 0 !important;
       right: auto !important;
-      width: 248px !important;
+      width: 212px !important;
       border-top: 0 !important;
       border-right: 1px solid #cbd5e1 !important;
-      padding: 0.9rem 0.75rem !important;
+      padding: 0.85rem 0.65rem !important;
       overflow-y: auto;
-      z-index: 45 !important;
-      transition: transform 0.22s ease;
+      z-index: 40 !important;
     }
-    html.manager-side-nav:not(.desktop-mode) #bottom-nav-bar {
-      transform: translateX(-105%);
-      box-shadow: 0 20px 40px rgba(15, 23, 42, 0.22);
-    }
-    html.manager-side-nav:not(.desktop-mode).mgr-drawer-open #bottom-nav-bar {
-      transform: translateX(0);
-    }
-    html.manager-side-nav #bottom-nav-grid {
+    html.manager-side-nav.desktop-mode #bottom-nav-grid {
       display: flex !important;
       flex-direction: column !important;
       gap: 6px !important;
       max-width: none !important;
+    }
+    html.manager-side-nav:not(.desktop-mode) #bottom-nav-bar {
+      position: static !important;
+      top: auto !important;
+      bottom: auto !important;
+      left: auto !important;
+      right: auto !important;
+      width: 100% !important;
+      border-top: 0 !important;
+      border-right: 0 !important;
+      border-bottom: 0 solid #cbd5e1 !important;
+      background: #f8fafc !important;
+      box-shadow: 0 8px 20px rgba(15, 23, 42, 0.06) !important;
+      max-height: 0 !important;
+      padding: 0 0.75rem !important;
+      opacity: 0;
+      overflow: hidden !important;
+      z-index: 25 !important;
+      transition: max-height 0.28s ease, opacity 0.2s ease, padding 0.22s ease;
+    }
+    html.manager-side-nav:not(.desktop-mode).mgr-drawer-open #bottom-nav-bar {
+      max-height: 68vh !important;
+      padding: 0.65rem 0.75rem 0.75rem !important;
+      opacity: 1;
+      overflow-y: auto !important;
+      border-bottom-width: 1px !important;
+    }
+    html.manager-side-nav:not(.desktop-mode) #bottom-nav-grid {
+      display: grid !important;
+      grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
+      gap: 6px !important;
+      max-width: none !important;
+      align-items: start;
+    }
+    html.manager-side-nav:not(.desktop-mode) .mgr-side-header {
+      grid-column: 1 / -1;
+    }
+    html.manager-side-nav.mgr-drawer-open #btn-mgr-side-menu {
+      background: #0f766e !important;
+      color: #ffffff !important;
+      border-color: #0f766e !important;
     }
     html.manager-side-nav #bottom-nav-grid .nav-btn {
       flex-direction: row !important;
@@ -587,23 +620,19 @@
     <header class="sticky top-0 z-30 bg-white/95 backdrop-blur-md border-b border-slate-200/80 px-3.5 py-2.5">
       <div class="flex items-center justify-between gap-2">
         <div class="flex items-center gap-2.5 min-w-0">
-          <button type="button" id="btn-mgr-side-menu" onclick="toggleManagerSideDrawer()" title="Buka Menu Navigasi" class="hidden p-2 rounded-xl bg-teal-50 hover:bg-teal-100 text-teal-700 border border-teal-200 shrink-0">
+          <button type="button" id="btn-mgr-side-menu" onclick="toggleManagerSideDrawer()" title="Buka Menu Navigasi" class="hidden p-2 rounded-xl bg-teal-50 hover:bg-teal-100 text-teal-700 border border-teal-200 shrink-0 transition">
             <i data-lucide="menu" class="w-5 h-5"></i>
           </button>
-          <div class="w-9 h-9 rounded-xl bg-gradient-to-br from-teal-600 to-emerald-600 text-white flex items-center justify-center shrink-0 shadow-sm">
-            <i data-lucide="hospital" class="w-5 h-5"></i>
+          <div class="w-10 h-10 rounded-2xl bg-gradient-to-br from-teal-700 via-teal-600 to-emerald-600 text-white flex items-center justify-center shrink-0 shadow-md shadow-teal-900/15 ring-1 ring-white/40 relative overflow-hidden" aria-hidden="true">
+            <svg viewBox="0 0 36 36" class="w-6 h-6" fill="none" xmlns="http://www.w3.org/2000/svg">
+              <path d="M18 3.5L29 7.5V16.8C29 23.9 24.3 29.8 18 32.5C11.7 29.8 7 23.9 7 16.8V7.5L18 3.5Z" fill="rgba(255,255,255,0.14)" stroke="rgba(255,255,255,0.72)" stroke-width="1.6" stroke-linejoin="round"/>
+              <path d="M16.2 11.2H19.8V15.2H23.8V18.8H19.8V22.8H16.2V18.8H12.2V15.2H16.2V11.2Z" fill="#ffffff"/>
+              <path d="M12.5 25.5L15.8 28.2L23.5 22.8" stroke="#a7f3d0" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"/>
+            </svg>
           </div>
           <div class="min-w-0">
-            <div class="flex items-center gap-1.5">
-              <h1 class="text-xs sm:text-sm font-extrabold text-slate-900 truncate">Cek Kesiapan Kamar</h1>
-              <span id="user-role-badge" class="shrink-0 text-[7.5px] font-extrabold uppercase px-1 py-0.5 rounded bg-teal-100 text-teal-700">ROLE</span>
-            </div>
-            <div class="flex items-center gap-1.5">
-              <p id="user-greeting" class="text-[11px] text-slate-500 font-semibold truncate">Halo, Petugas</p>
-              <span id="network-status" class="flex items-center gap-1 px-1.5 py-0.5 rounded-full text-[9px] font-bold bg-emerald-50 text-emerald-700 border border-emerald-200 whitespace-nowrap">
-                <span class="w-1.5 h-1.5 rounded-full bg-emerald-500"></span> Online
-              </span>
-            </div>
+            <h1 class="text-sm sm:text-base font-extrabold text-slate-900 tracking-tight leading-tight">Cek Kesiapan Kamar</h1>
+            <p class="text-[10.5px] font-bold text-teal-700 tracking-wide leading-tight">RS Khusus Bedah SS Medika</p>
           </div>
         </div>
 
@@ -625,11 +654,22 @@
         </div>
       </div>
 
+      <div class="mt-2 pt-1.5 border-t border-slate-100 flex items-center justify-between gap-2">
+        <p id="user-greeting" class="text-xs text-slate-700 font-bold truncate">Halo, Petugas</p>
+        <div class="flex items-center gap-1.5 shrink-0">
+          <span id="user-role-badge" class="text-[9px] font-extrabold uppercase px-2 py-0.5 rounded-md bg-teal-50 text-teal-800 border border-teal-200/80 tracking-wide">ROLE</span>
+          <span id="network-status" class="flex items-center gap-1 px-2 py-0.5 rounded-full text-[9.5px] font-bold bg-emerald-50 text-emerald-700 border border-emerald-200 whitespace-nowrap">
+            <span class="w-1.5 h-1.5 rounded-full bg-emerald-500"></span> Online
+          </span>
+        </div>
+      </div>
+
       <div id="notif-permission-bar" class="hidden mt-2 rounded-xl bg-amber-50 border border-amber-200 px-3 py-2 flex items-center justify-between gap-2">
         <p class="text-[10.5px] font-bold text-amber-900">Aktifkan notifikasi HP agar peringatan tugas berbunyi sesuai role Anda.</p>
         <button type="button" onclick="requestNativeNotificationPermission()" class="shrink-0 px-2.5 py-1 bg-amber-600 text-white rounded-lg text-[10px] font-extrabold">Aktifkan</button>
       </div>
     </header>
+    <div id="mgr-slidedown-slot"></div>
 
     <!-- ==================== PAGE CONTENT ==================== -->
     <main class="p-3.5 sm:p-4 space-y-4">
@@ -1545,7 +1585,8 @@
     </main>
 
     <!-- ==================== BOTTOM NAVIGATION (RINGKAS) ==================== -->
-    <div id="mgr-side-backdrop" onclick="closeManagerSideDrawer()" class="hidden fixed inset-0 z-40 bg-slate-900/40 backdrop-blur-[1px]"></div>
+    <div id="bottom-nav-home-anchor" class="hidden"></div>
+    <div id="mgr-side-backdrop" onclick="closeManagerSideDrawer()" class="hidden"></div>
     <nav id="bottom-nav-bar" class="fixed bottom-0 left-0 right-0 z-30 bg-white/95 backdrop-blur-md border-t border-slate-200 px-1.5 pt-1 shadow-lg">
       <div id="bottom-nav-grid" class="max-w-2xl mx-auto grid grid-cols-5 gap-1">
         <button type="button" id="nav-item-dashboard" data-tab="dashboard" onclick="switchTab('dashboard')" class="nav-btn flex flex-col items-center justify-center py-1.5 px-0.5 rounded-xl text-slate-500">
@@ -1841,7 +1882,7 @@
           <div>
             <span class="text-[9.5px] font-extrabold uppercase tracking-wider text-teal-600">RS Khusus Bedah SS Medika</span>
             <h3 class="text-sm sm:text-base font-extrabold text-slate-900">Tentang Aplikasi Cek Kesiapan Kamar</h3>
-            <p class="text-[10.5px] text-slate-500">Versi Sistem 10.6 • Enterprise Hospital Operations</p>
+            <p class="text-[10.5px] text-slate-500">Versi Sistem 10.7 • Enterprise Hospital Operations</p>
           </div>
         </div>
         <button type="button" onclick="closeActiveModal('modal-about')" class="p-1.5 rounded-lg bg-slate-100 text-slate-500"><i data-lucide="x" class="w-4 h-4"></i></button>
@@ -1927,6 +1968,6 @@
     </div>
   </div>
 
-  <script src="app.js?v=10.6"></script>
+  <script src="app.js?v=10.7"></script>
 </body>
 </html>
