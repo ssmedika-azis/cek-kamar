@@ -4,7 +4,7 @@
 // Pengaturan Hak Akses Role, Sakelar Approval Ganda, & 5 Lapisan Keamanan
 // ============================================================================
 
-const APP_VERSION = '10.12';
+const APP_VERSION = '10.12.1';
 const SUPABASE_URL = 'https://ymxpxrrjxnujygabrhsg.supabase.co';
 const SUPABASE_ANON_KEY = 'sb_publishable_AXcmTZqRh9W-Qs0yoEcUdQ_bxLpar50';
 const AUTH_EMAIL_DOMAIN = '@ssmedika.local';
@@ -5076,8 +5076,11 @@ async function enterApp() {
 
   configureNavigationByRole();
   const savedTab = localStorage.getItem('ck_last_tab');
-  const startTab = savedTab || getDefaultTabForCurrentUser();
+  const defaultTab = getDefaultTabForCurrentUser();
+  const safeSavedTab = (savedTab === 'inspect' && !isPetugasRole()) ? null : savedTab;
+  const startTab = safeSavedTab || defaultTab;
   await switchTab(startTab, true);
+  document.documentElement.classList.add('ck-app-entered', 'ck-ready');
   await loadAllData();
   await applyPendingGoto();
   syncDeviceRoleToCache(currentUser.role);
@@ -5106,7 +5109,8 @@ function logout() {
     });
   } catch (e) {}
   syncDeviceRoleToCache('');
-  document.documentElement.classList.remove('has-session', 'manager-side-nav', 'mgr-drawer-open');
+  document.documentElement.classList.remove('has-session', 'ck-app-entered', 'manager-side-nav', 'mgr-drawer-open');
+  document.documentElement.classList.add('ck-ready');
 
   // Audit & signOut berjalan di latar belakang tanpa menahan UI
   try {
@@ -5235,7 +5239,6 @@ window.addEventListener('resize', syncDesktopModeClass);
 window.addEventListener('orientationchange', () => setTimeout(syncDesktopModeClass, 120));
 
 window.addEventListener('DOMContentLoaded', async () => {
-  requestAnimationFrame(() => document.documentElement.classList.add('ck-ready'));
   const params = new URLSearchParams(window.location.search);
   const gotoTab = params.get('goto');
   const gotoUnit = params.get('unit') || '';
@@ -5245,6 +5248,7 @@ window.addEventListener('DOMContentLoaded', async () => {
   }
   const reportCode = params.get('l') || params.get('laporan');
   if (reportCode) {
+    document.documentElement.classList.add('ck-ready');
     loadPublicReport(reportCode);
     return;
   }
@@ -5278,7 +5282,8 @@ window.addEventListener('DOMContentLoaded', async () => {
 
   await db.auth.signOut().catch(() => {});
   currentUser = null;
-  document.documentElement.classList.remove('has-session');
+  document.documentElement.classList.remove('has-session', 'ck-app-entered', 'manager-side-nav', 'mgr-drawer-open');
+  document.documentElement.classList.add('ck-ready');
 });
 
 // ==================== DATA LOADER ====================

@@ -48,7 +48,7 @@
         if (lMode === 'desktop' || (lMode === 'auto' && (window.innerWidth >= 768 || (isLand && window.innerWidth >= 580)))) {
           root.classList.add('desktop-mode');
         }
-        setTimeout(function () { root.classList.add('ck-ready'); }, 800);
+        setTimeout(function () { root.classList.add('ck-ready'); }, 2500);
       } catch (e) {}
     })();
   </script>
@@ -65,7 +65,9 @@
     @import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&family=Poppins:wght@400;500;600;700;800&family=Roboto:wght@400;500;700&display=swap');
     .hidden { display: none; }
     html:not(.ck-ready) body { opacity: 0; }
-    html.ck-ready body { opacity: 1; transition: opacity 0.14s ease-out; }
+    html.ck-ready body { opacity: 1; transition: opacity 0.16s ease-out; }
+    html:not(.ck-app-entered) #bottom-nav-bar { visibility: hidden; pointer-events: none; }
+    html.has-session:not(.ck-app-entered) #main-app { visibility: hidden; }
     body { font-family: 'Plus Jakarta Sans', sans-serif; background-color: #f1f5f9; -webkit-tap-highlight-color: transparent; }
     .glass-card { background: rgba(255, 255, 255, 0.96); backdrop-filter: blur(12px); border: 1px solid rgba(226, 232, 240, 0.9); }
 
@@ -1903,7 +1905,7 @@
           <div>
             <span class="text-[9.5px] font-extrabold uppercase tracking-wider text-teal-600">RS Khusus Bedah SS Medika</span>
             <h3 class="text-sm sm:text-base font-extrabold text-slate-900">Tentang Aplikasi Cek Kesiapan Kamar</h3>
-            <p class="text-[10.5px] text-slate-500">Versi Sistem 10.12 • Enterprise Hospital Operations</p>
+            <p class="text-[10.5px] text-slate-500">Versi Sistem 10.12.1 • Enterprise Hospital Operations</p>
           </div>
         </div>
         <button type="button" onclick="closeActiveModal('modal-about')" class="p-1.5 rounded-lg bg-slate-100 text-slate-500"><i data-lucide="x" class="w-4 h-4"></i></button>
@@ -1989,6 +1991,6 @@
     </div>
   </div>
 
-  <script src="app.js?v=10.12"></script>
+  <script src="app.js?v=10.12.1"></script>
 </body>
 </html>
