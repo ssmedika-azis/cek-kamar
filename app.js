@@ -4,7 +4,7 @@
 // Pengaturan Hak Akses Role, Sakelar Approval Ganda, & 5 Lapisan Keamanan
 // ============================================================================
 
-const APP_VERSION = '10.12.2';
+const APP_VERSION = '10.12.3';
 const SUPABASE_URL = 'https://ymxpxrrjxnujygabrhsg.supabase.co';
 const SUPABASE_ANON_KEY = 'sb_publishable_AXcmTZqRh9W-Qs0yoEcUdQ_bxLpar50';
 const AUTH_EMAIL_DOMAIN = '@ssmedika.local';
@@ -4070,20 +4070,16 @@ function ensureRepairNavigationAndSection() {
           </div>
 
           <form id="sampah-rutin-form" onsubmit="submitWasteCollection(event)" class="space-y-3.5">
-            <div class="space-y-3">
+            <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
               <div>
-                <div class="flex flex-wrap items-center justify-between gap-2 mb-1.5">
-                  <label class="block text-[11px] font-extrabold text-slate-700">1. Pilih Kamar / Ruangan / Dapur *</label>
-                  <span id="sampah-selected-badge" class="text-[10px] font-extrabold px-2.5 py-0.5 rounded-full bg-slate-200 text-slate-700">0 dipilih</span>
+                <div class="flex items-center justify-between gap-2 mb-1">
+                  <label class="block text-[11px] font-extrabold text-slate-700">1. Kamar / Ruangan / Dapur *</label>
+                  <span id="sampah-selected-badge" class="text-[9.5px] font-extrabold px-2 py-0.5 rounded-full bg-slate-200 text-slate-700">0 dipilih</span>
                 </div>
-                <div class="rounded-2xl bg-slate-50 border border-slate-200 p-2.5 space-y-2">
-                  <div class="flex flex-wrap items-center gap-1.5">
-                    <button type="button" onclick="toggleAllSampahUnits(true)" class="px-2.5 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-[10.5px] font-extrabold shadow-xs">✓ Tandai Semua</button>
-                    <button type="button" onclick="toggleAllSampahUnits(false)" class="px-2.5 py-1.5 rounded-lg bg-white hover:bg-slate-100 border border-slate-300 text-slate-700 text-[10.5px] font-extrabold">Batal Semua</button>
-                    <input type="text" id="sampah-unit-search" oninput="filterSampahUnitList(this.value)" placeholder="Cari kamar / dapur / ruangan..." class="flex-1 min-w-[140px] px-2.5 py-1.5 rounded-lg bg-white border border-slate-200 text-[11px] text-slate-800 outline-none focus:border-emerald-500" />
-                  </div>
-                  <div id="sampah-unit-checklist" class="max-h-52 overflow-y-auto overscroll-contain grid grid-cols-1 sm:grid-cols-2 gap-1.5 pr-0.5"></div>
-                </div>
+                <button type="button" id="btn-open-sampah-unit-picker" onclick="openSampahUnitPicker()" class="w-full px-3 py-2.5 rounded-xl bg-slate-50 border border-slate-300 hover:border-emerald-500 text-xs font-bold text-slate-800 flex items-center justify-between gap-2 text-left transition">
+                  <span id="sampah-unit-display-text" class="truncate">-- Pilih Kamar / Ruangan / Dapur --</span>
+                  <i data-lucide="chevron-down" class="w-4 h-4 text-slate-500 shrink-0"></i>
+                </button>
                 <input type="hidden" id="sampah-unit" value="" />
               </div>
               <div>
@@ -4636,21 +4632,49 @@ function filterSampahUnitList(q) {
   });
 }
 
+function openSampahUnitPicker() {
+  populateSampahUnitDropdown();
+  const sSearch = document.getElementById('sampah-unit-search');
+  if (sSearch) {
+    sSearch.value = '';
+    filterSampahUnitList('');
+  }
+  openModalWithHistory('modal-sampah-unit-picker');
+  if (window.lucide) lucide.createIcons();
+}
+
 function updateSampahSelectedBadge() {
   const badge = document.getElementById('sampah-selected-badge');
+  const modalBadge = document.getElementById('sampah-modal-selected-badge');
+  const displayEl = document.getElementById('sampah-unit-display-text');
   const hiddenInput = document.getElementById('sampah-unit');
   const container = document.getElementById('sampah-unit-checklist');
   const allChks = container ? Array.from(container.querySelectorAll('.sampah-unit-chk')) : [];
   const checkedChks = allChks.filter(c => c.checked);
-  if (badge) {
-    if (allChks.length > 0 && checkedChks.length === allChks.length) {
-      badge.textContent = `Semua (${checkedChks.length}) dipilih`;
+  const selectedNames = checkedChks.map(c => c.dataset.unitName || '').filter(Boolean);
+
+  const badgeText = (allChks.length > 0 && checkedChks.length === allChks.length)
+    ? `Semua (${checkedChks.length}) dipilih`
+    : `${checkedChks.length} dipilih`;
+  const badgeCls = checkedChks.length > 0
+    ? 'text-[9.5px] font-extrabold px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800 border border-emerald-300'
+    : 'text-[9.5px] font-extrabold px-2 py-0.5 rounded-full bg-slate-200 text-slate-700';
+
+  if (badge) { badge.textContent = badgeText; badge.className = badgeCls; }
+  if (modalBadge) { modalBadge.textContent = badgeText; modalBadge.className = 'ml-auto ' + badgeCls; }
+
+  if (displayEl) {
+    if (selectedNames.length === 0) {
+      displayEl.textContent = '-- Pilih Kamar / Ruangan / Dapur --';
+    } else if (selectedNames.length === 1) {
+      displayEl.textContent = selectedNames[0];
+    } else if (allChks.length > 1 && checkedChks.length === allChks.length) {
+      displayEl.textContent = `Semua Kamar & Ruangan (${selectedNames.length} Lokasi)`;
+    } else if (selectedNames.length === 2) {
+      displayEl.textContent = selectedNames.join(', ');
     } else {
-      badge.textContent = `${checkedChks.length} dipilih`;
+      displayEl.textContent = `${selectedNames[0]}, ${selectedNames[1]} +${selectedNames.length - 2} lainnya`;
     }
-    badge.className = checkedChks.length > 0
-      ? 'text-[10px] font-extrabold px-2.5 py-0.5 rounded-full bg-emerald-100 text-emerald-800 border border-emerald-300'
-      : 'text-[10px] font-extrabold px-2.5 py-0.5 rounded-full bg-slate-200 text-slate-700';
   }
   if (hiddenInput) {
     hiddenInput.value = checkedChks.length > 0 ? checkedChks[0].dataset.unitId || '' : '';
