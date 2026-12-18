@@ -4,7 +4,7 @@
 // Pengaturan Hak Akses Role, Sakelar Approval Ganda, & 5 Lapisan Keamanan
 // ============================================================================
 
-const APP_VERSION = '10.12.1';
+const APP_VERSION = '10.12.2';
 const SUPABASE_URL = 'https://ymxpxrrjxnujygabrhsg.supabase.co';
 const SUPABASE_ANON_KEY = 'sb_publishable_AXcmTZqRh9W-Qs0yoEcUdQ_bxLpar50';
 const AUTH_EMAIL_DOMAIN = '@ssmedika.local';
@@ -4070,10 +4070,21 @@ function ensureRepairNavigationAndSection() {
           </div>
 
           <form id="sampah-rutin-form" onsubmit="submitWasteCollection(event)" class="space-y-3.5">
-            <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div class="space-y-3">
               <div>
-                <label class="block text-[11px] font-extrabold text-slate-700 mb-1">1. Kamar / Ruangan *</label>
-                <select id="sampah-unit" required class="w-full px-3 py-2.5 rounded-xl bg-slate-50 border border-slate-200 text-xs font-bold text-slate-800"></select>
+                <div class="flex flex-wrap items-center justify-between gap-2 mb-1.5">
+                  <label class="block text-[11px] font-extrabold text-slate-700">1. Pilih Kamar / Ruangan / Dapur *</label>
+                  <span id="sampah-selected-badge" class="text-[10px] font-extrabold px-2.5 py-0.5 rounded-full bg-slate-200 text-slate-700">0 dipilih</span>
+                </div>
+                <div class="rounded-2xl bg-slate-50 border border-slate-200 p-2.5 space-y-2">
+                  <div class="flex flex-wrap items-center gap-1.5">
+                    <button type="button" onclick="toggleAllSampahUnits(true)" class="px-2.5 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-[10.5px] font-extrabold shadow-xs">✓ Tandai Semua</button>
+                    <button type="button" onclick="toggleAllSampahUnits(false)" class="px-2.5 py-1.5 rounded-lg bg-white hover:bg-slate-100 border border-slate-300 text-slate-700 text-[10.5px] font-extrabold">Batal Semua</button>
+                    <input type="text" id="sampah-unit-search" oninput="filterSampahUnitList(this.value)" placeholder="Cari kamar / dapur / ruangan..." class="flex-1 min-w-[140px] px-2.5 py-1.5 rounded-lg bg-white border border-slate-200 text-[11px] text-slate-800 outline-none focus:border-emerald-500" />
+                  </div>
+                  <div id="sampah-unit-checklist" class="max-h-52 overflow-y-auto overscroll-contain grid grid-cols-1 sm:grid-cols-2 gap-1.5 pr-0.5"></div>
+                </div>
+                <input type="hidden" id="sampah-unit" value="" />
               </div>
               <div>
                 <label class="block text-[11px] font-extrabold text-slate-700 mb-1">2. Status Pengambilan *</label>
@@ -4517,15 +4528,145 @@ function renderRepairHistoryList() {
 }
 
 // ==================== PENGAMBILAN SAMPAH RUTIN ====================
+const EXTRA_SAMPAH_AREAS = [
+  { key: 'area:dapur-pantri', label: 'Dapur / Pantri', badge: 'Dapur / Pantri', badgeCls: 'bg-amber-100 text-amber-800 border-amber-200' },
+  { key: 'area:ruangan-umum', label: 'Ruangan Umum / Kantor', badge: 'Ruangan', badgeCls: 'bg-sky-100 text-sky-800 border-sky-200' }
+];
+
+function getSampahSelectableLocations() {
+  const list = (Array.isArray(unitsData) ? unitsData : []).map(u => {
+    const isRuangan = getUnitType(u.id) === 'ruangan';
+    const isDapurName = /dapur|pantri|pantry|gizi/i.test(String(u.unit_name || ''));
+    const label = `${u.unit_name}${u.floor ? ' (' + u.floor + ')' : ''}`;
+    return {
+      key: `unit:${u.id}`,
+      unitId: u.id,
+      unitName: u.unit_name,
+      label,
+      badge: isDapurName ? 'Dapur / Pantri' : (isRuangan ? 'Ruangan' : 'Kamar'),
+      badgeCls: isDapurName
+        ? 'bg-amber-100 text-amber-800 border-amber-200'
+        : (isRuangan ? 'bg-sky-100 text-sky-800 border-sky-200' : 'bg-emerald-100 text-emerald-800 border-emerald-200')
+    };
+  });
+  const normNames = new Set(list.map(x => normalizeText(x.unitName)));
+  EXTRA_SAMPAH_AREAS.forEach(extra => {
+    const alreadyExists =
+      (extra.key === 'area:dapur-pantri' && list.some(x => /dapur|pantri|pantry/i.test(String(x.unitName)))) ||
+      normNames.has(normalizeText(extra.label));
+    if (!alreadyExists) {
+      list.push({
+        key: extra.key,
+        unitId: null,
+        unitName: extra.label,
+        label: extra.label,
+        badge: extra.badge,
+        badgeCls: extra.badgeCls
+      });
+    }
+  });
+  return list;
+}
+
 function populateSampahUnitDropdown() {
-  const sel = document.getElementById('sampah-unit');
-  if (!sel) return;
-  const cur = sel.value;
-  sel.innerHTML = '<option value="">-- Pilih Kamar / Ruangan --</option>' + unitsData.map(u => {
-    const tLabel = getUnitType(u.id) === 'ruangan' ? '[Ruangan] ' : '';
-    return `<option value="${escapeHtml(u.id)}">${tLabel}${escapeHtml(u.unit_name)}${u.floor ? ' (' + escapeHtml(u.floor) + ')' : ''}</option>`;
+  const container = document.getElementById('sampah-unit-checklist');
+  if (!container) return;
+
+  const prevChecked = new Set(
+    Array.from(container.querySelectorAll('.sampah-unit-chk:checked')).map(el => el.value)
+  );
+  const allLocs = getSampahSelectableLocations();
+
+  if (allLocs.length === 0) {
+    container.innerHTML = '<p class="text-[11px] text-slate-400 col-span-full py-2 text-center">Belum ada daftar kamar/ruangan.</p>';
+    updateSampahSelectedBadge();
+    return;
+  }
+
+  container.innerHTML = allLocs.map(loc => {
+    const isChecked = prevChecked.has(loc.key);
+    const searchKey = escapeHtml(`${loc.label} ${loc.badge}`.toLowerCase());
+    return `
+      <label data-sampah-search="${searchKey}" class="sampah-unit-item flex items-center gap-2 px-2.5 py-2 rounded-xl bg-white border ${isChecked ? 'border-emerald-400 bg-emerald-50/60' : 'border-slate-200'} cursor-pointer transition">
+        <input type="checkbox" value="${escapeHtml(loc.key)}" data-unit-id="${escapeHtml(loc.unitId || '')}" data-unit-name="${escapeHtml(loc.unitName)}" ${isChecked ? 'checked' : ''} onchange="onSampahUnitCheckboxChange(this)" class="sampah-unit-chk w-4 h-4 accent-emerald-600 shrink-0" />
+        <span class="min-w-0 flex-1 text-[11px] font-bold text-slate-800 leading-tight truncate">${escapeHtml(loc.label)}</span>
+        <span class="shrink-0 text-[9px] font-extrabold px-1.5 py-0.5 rounded border ${loc.badgeCls}">${escapeHtml(loc.badge)}</span>
+      </label>
+    `;
   }).join('');
-  if (cur) sel.value = cur;
+
+  const curSearch = document.getElementById('sampah-unit-search')?.value || '';
+  if (curSearch) filterSampahUnitList(curSearch);
+  updateSampahSelectedBadge();
+}
+
+function onSampahUnitCheckboxChange(chk) {
+  const lbl = chk?.closest('.sampah-unit-item');
+  if (lbl) {
+    lbl.classList.toggle('border-emerald-400', chk.checked);
+    lbl.classList.toggle('bg-emerald-50/60', chk.checked);
+    lbl.classList.toggle('border-slate-200', !chk.checked);
+  }
+  updateSampahSelectedBadge();
+}
+
+function toggleAllSampahUnits(checked) {
+  const container = document.getElementById('sampah-unit-checklist');
+  if (!container) return;
+  container.querySelectorAll('.sampah-unit-item').forEach(lbl => {
+    if (lbl.classList.contains('hidden')) return;
+    const chk = lbl.querySelector('.sampah-unit-chk');
+    if (chk) {
+      chk.checked = Boolean(checked);
+      lbl.classList.toggle('border-emerald-400', chk.checked);
+      lbl.classList.toggle('bg-emerald-50/60', chk.checked);
+      lbl.classList.toggle('border-slate-200', !chk.checked);
+    }
+  });
+  updateSampahSelectedBadge();
+}
+
+function filterSampahUnitList(q) {
+  const term = String(q || '').trim().toLowerCase();
+  const container = document.getElementById('sampah-unit-checklist');
+  if (!container) return;
+  container.querySelectorAll('.sampah-unit-item').forEach(lbl => {
+    const txt = lbl.dataset.sampahSearch || '';
+    lbl.classList.toggle('hidden', Boolean(term) && !txt.includes(term));
+  });
+}
+
+function updateSampahSelectedBadge() {
+  const badge = document.getElementById('sampah-selected-badge');
+  const hiddenInput = document.getElementById('sampah-unit');
+  const container = document.getElementById('sampah-unit-checklist');
+  const allChks = container ? Array.from(container.querySelectorAll('.sampah-unit-chk')) : [];
+  const checkedChks = allChks.filter(c => c.checked);
+  if (badge) {
+    if (allChks.length > 0 && checkedChks.length === allChks.length) {
+      badge.textContent = `Semua (${checkedChks.length}) dipilih`;
+    } else {
+      badge.textContent = `${checkedChks.length} dipilih`;
+    }
+    badge.className = checkedChks.length > 0
+      ? 'text-[10px] font-extrabold px-2.5 py-0.5 rounded-full bg-emerald-100 text-emerald-800 border border-emerald-300'
+      : 'text-[10px] font-extrabold px-2.5 py-0.5 rounded-full bg-slate-200 text-slate-700';
+  }
+  if (hiddenInput) {
+    hiddenInput.value = checkedChks.length > 0 ? checkedChks[0].dataset.unitId || '' : '';
+  }
+}
+
+function selectSingleSampahUnit(unitIdOrName) {
+  const target = String(unitIdOrName || '').trim();
+  if (!target) return;
+  const container = document.getElementById('sampah-unit-checklist');
+  if (!container) return;
+  container.querySelectorAll('.sampah-unit-chk').forEach(chk => {
+    const match = (chk.dataset.unitId && String(chk.dataset.unitId) === target) || normalizeText(chk.dataset.unitName) === normalizeText(target);
+    chk.checked = match;
+    onSampahUnitCheckboxChange(chk);
+  });
 }
 
 function cleanDisplayNotes(rawNotes) {
@@ -4632,9 +4773,23 @@ async function submitWasteCollection(e) {
   if (!useWasteMenu || !hasRolePermission('tab_sampah')) {
     return alert('Menu Pengambilan Sampah Rutin sedang nonaktif atau Anda tidak memiliki akses.');
   }
-  const unitId = document.getElementById('sampah-unit')?.value;
-  const unitObj = unitsData.find(u => String(u.id) === String(unitId));
-  if (!unitObj) return alert('Pilih kamar atau ruangan terlebih dahulu.');
+  const container = document.getElementById('sampah-unit-checklist');
+  const allChks = container ? Array.from(container.querySelectorAll('.sampah-unit-chk')) : [];
+  const checkedChks = allChks.filter(c => c.checked);
+  if (checkedChks.length === 0) {
+    return alert('Pilih minimal satu kamar, ruangan, atau Dapur / Pantri terlebih dahulu.');
+  }
+  const selectedNames = checkedChks.map(c => c.dataset.unitName || '').filter(Boolean);
+  const isAllSelected = allChks.length > 1 && checkedChks.length === allChks.length;
+  const firstRealUnitId = checkedChks.map(c => c.dataset.unitId).find(Boolean) || (unitsData[0]?.id || null);
+  const displayUnitName = checkedChks.length === 1
+    ? selectedNames[0]
+    : (isAllSelected
+      ? `Semua Kamar & Ruangan (${selectedNames.length} Lokasi)`
+      : (selectedNames.length <= 3
+        ? selectedNames.join(', ')
+        : `${selectedNames.slice(0, 2).join(', ')} +${selectedNames.length - 2} lainnya`));
+  const unitObj = { id: firstRealUnitId, unit_name: displayUnitName };
 
   const collected = document.getElementById('sampah-collected')?.value || 'Sudah Diambil';
   const infQty = Math.max(0, parseInt(document.getElementById('sampah-inf-qty')?.value || '0', 10) || 0);
@@ -4667,6 +4822,7 @@ async function submitWasteCollection(e) {
   const summaryLines = [
     WASTE_RECORD_TAG,
     `[WASTE_JSON:${wasteJson}]`,
+    `Lokasi: ${selectedNames.join(', ')}`,
     `Status: ${collected}`,
     `Infeksius: ${infQty} kantong (${infKg} kg)`,
     `Non-Infeksius: ${nonQty} kantong (${nonKg} kg)`,
@@ -4710,6 +4866,8 @@ async function submitWasteCollection(e) {
     if (ins?.[0]) markEventAsSpoken(getReportEventKey(ins[0]));
     await logAuditEvent('Pengambilan Sampah Rutin', unitObj.unit_name, `${collected} • Total ${totalKg} kg • Temuan: ${mismatch}`);
     document.getElementById('sampah-rutin-form')?.reset();
+    toggleAllSampahUnits(false);
+    const sSearch = document.getElementById('sampah-unit-search'); if (sSearch) { sSearch.value = ''; filterSampahUnitList(''); }
     clearSampahPhoto();
     await loadAllData();
     renderWasteHistoryList();
